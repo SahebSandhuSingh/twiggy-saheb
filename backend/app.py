@@ -7,6 +7,7 @@ from starlette.datastructures import Headers, MutableHeaders
 
 from . import cart, catalogue, checkout, identity, orders
 from .db import pool
+from .mcp_service.server import endpoint
 from .models import Problem
 
 
@@ -14,12 +15,16 @@ from .models import Problem
 async def lifespan(app):
     with pool:
         pool.wait()
-        yield
+        async with endpoint.manager.run():
+            yield
 
 
 app = FastAPI(title="Twiggy", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 for module in (identity, catalogue, cart, checkout, orders):
     app.include_router(module.router)
+
+
+app.router.add_route("/mcp", endpoint)
 
 
 @app.exception_handler(Problem)

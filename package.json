@@ -17,6 +17,7 @@
     "test": ".local/py/bin/python -m pytest -q backend/tests",
     "db:local": "bash scripts/local-db.sh",
     "db:stop": "bash scripts/local-db.sh stop",
+    "test:mcp": ".local/py/bin/python -m backend.mcp_service.smoke",
     "test:browser": "playwright test"
   },
   "dependencies": {

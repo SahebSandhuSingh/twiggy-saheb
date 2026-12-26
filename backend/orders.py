@@ -61,28 +61,31 @@ def track_order(db, actor, order_id, cancel=False):
     return receipt(db, order)
 
 
+def recent_orders(db, actor):
+    rows = db.execute(
+        """SELECT * FROM orders WHERE user_id=%s
+                         ORDER BY created_at DESC LIMIT 20 FOR UPDATE""",
+        (actor.user,),
+    ).fetchall()
+    results = []
+    for row in rows:
+        reconcile(db, row)
+        results.append(
+            {
+                "id": row["id"],
+                "createdAt": row["created_at"],
+                "status": row["status"],
+                "restaurant": row["cart"]["restaurant"],
+                "total": row["cart"]["total"],
+            }
+        )
+    return results
+
+
 @router.get("")
 def history(request: Request):
     with pool.connection() as db:
-        actor = actor_for(db, request)
-        rows = db.execute(
-            """SELECT * FROM orders WHERE user_id=%s
-                             ORDER BY created_at DESC LIMIT 20 FOR UPDATE""",
-            (actor.user,),
-        ).fetchall()
-        results = []
-        for row in rows:
-            reconcile(db, row)
-            results.append(
-                {
-                    "id": row["id"],
-                    "createdAt": row["created_at"],
-                    "status": row["status"],
-                    "restaurant": row["cart"]["restaurant"],
-                    "total": row["cart"]["total"],
-                }
-            )
-        return results
+        return recent_orders(db, actor_for(db, request))
 
 
 @router.get("/{order_id}")

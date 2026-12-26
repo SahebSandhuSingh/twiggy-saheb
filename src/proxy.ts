@@ -6,4 +6,4 @@ export function proxy(request: NextRequest) {
   return NextResponse.rewrite(apiOrigin() + pathname + search);
 }
 
-export const config = { matcher: "/api/:path*" };
+export const config = { matcher: ["/api/:path*", "/mcp"] };

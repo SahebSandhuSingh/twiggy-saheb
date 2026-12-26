@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-Phase 3 adds a persistent cart, order review, simulated checkout, tracking and cancellation to personalised restaurant discovery. Use fictional delivery details. There are no payments or real deliveries. The remote MCP server and Genie chat are planned for later phases.
+Phase 4 exposes the Twiggy commerce service through authenticated MCP tools. The web app and MCP clients share the Python catalogue, cart, checkout and order simulator. Use fictional delivery details. There are no payments or real deliveries. Genie chat is planned for Phase 5.
 
 ## Run locally
 
@@ -16,7 +16,7 @@ npm run db:seed
 npm run dev
 ```
 
-Both `npm run dev` and `npm run start` launch Next.js and a loopback FastAPI service. Visit the website on port 3000. Next.js forwards `/api/*` to Python on port 8000 and retrieves the initial session for page rendering. Set `TWIGGY_API_PORT` to change the internal port. For API-only development, run `.local/py/bin/python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000`.
+Both `npm run dev` and `npm run start` launch Next.js and a loopback FastAPI service. Visit the website on port 3000. Next.js forwards `/api/*` and `/mcp` to Python on port 8000 and retrieves the initial session for page rendering. Set `TWIGGY_API_PORT` to change the internal port. For API-only development, run `.local/py/bin/python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000`.
 
 ### Upgrading from the TypeScript backend
 
@@ -32,7 +32,13 @@ The local setup creates a private PostgreSQL cluster in the ignored `.local/post
 
 For existing databases, skip the local cluster script. Copy `.env.example` to `.env`, configure the two database URLs, set the exact browser origin and generate a fresh secret with `openssl rand -hex 32`. Run migrations and the seed with the application database. Keep the test database disposable and separate, with a database name ending in `_test`. Tests apply migrations and remove test accounts.
 
-## Evaluation credentials
+## MCP quick start
+
+Start Twiggy, then run `npm run test:mcp` in another terminal. The [official Python SDK client](backend/mcp_service/smoke.py) obtains two temporary tokens, searches for a vegetarian meal within ₹300 and 30 minutes, inspects the menu, adds food and reconnects. It checks each user's cart, previews and places a simulated order, retries placement, tracks the order, cancels a separate order and revokes both credentials. Its console report omits secrets and order details. No model or provider key is involved.
+
+To run the same check against an authorised deployment, use `npm run test:mcp -- --base https://YOUR-HOST --idle 60`. The base URL should have no path. Set `BETTER_AUTH_URL` to the exact public HTTPS origin, use persistent PostgreSQL and forward the Authorization, Origin, Accept and MCP headers to FastAPI without redirects. This repository's local setup binds the Python process to loopback. A hosted assistant needs a reachable HTTPS endpoint.
+
+### Evaluation credentials
 
 Create a new evaluation account with a single request. The only field in a successful response is `token`. The example uses curl and jq.
 
@@ -46,6 +52,46 @@ curl -fsS "$BASE/api/profile" -H "Authorization: Bearer $TOKEN"
 ```
 
 Each request creates a fresh account, even with identical input. The opaque token is valid for 24 hours. Its SHA-256 digest is stored in PostgreSQL. It grants access to that test user's profile, catalogue, cart and orders. Evaluation credentials cannot edit the profile or revise an active cart's hard budget.
+
+### Connect an MCP client
+
+Use **Streamable HTTP** at `http://localhost:3000/mcp` with `Authorization: Bearer <token>` on every request. The direct local API endpoint is `http://127.0.0.1:8000/mcp`. Send the token from the preceding example in the header only. Browser sign-in cookies do not grant MCP access. Each credential belongs to a disposable user, separate from the account you sign into through the web app.
+
+Local compatibility was verified with the [official Python SDK](https://github.com/modelcontextprotocol/python-sdk) 1.30.0 using protocol 2025-11-25 and [MCP Inspector](https://github.com/modelcontextprotocol/inspector) CLI 2.13.0. Inspector successfully listed tools, opened R001 and read the cart. To repeat the Inspector check with Node 24, use a private temporary config so the token stays out of the command line.
+
+```sh
+(
+  umask 077
+  CONFIG=$(mktemp)
+  trap 'rm -f "$CONFIG"' EXIT
+  printf '{"mcpServers":{"twiggy":{"type":"http","url":"%s/mcp","headers":{"Authorization":"Bearer %s"}}}}' "$BASE" "$TOKEN" > "$CONFIG"
+  npx --yes @modelcontextprotocol/inspector@2.13.0 --cli --config "$CONFIG" --server twiggy --method tools/list
+  npx --yes @modelcontextprotocol/inspector@2.13.0 --cli --config "$CONFIG" --server twiggy --method tools/call --tool-name get_menu --tool-arg restaurant_id=R001
+)
+```
+
+The [transport](backend/mcp_service/server.py) authenticates every request, rejects unexpected origins and serves JSON responses to Streamable HTTP POST requests. Clients can reconnect without losing their carts. The SDK publishes [closed input and output schemas](backend/mcp_service/schemas.py) through `tools/list`. Tool results contain JSON in both `structuredContent` and text for compatibility. Treat raw results as private because preview responses include the confirmation ID and may contain a browser approval link.
+
+| Tool | Example arguments | Behaviour |
+| --- | --- | --- |
+| `search_restaurants` | `{"min_spice":4,"max_total":300,"max_eta_minutes":30}` | Ranked restaurants, matching dishes, exclusion counts and a no-match explanation when applicable |
+| `get_menu` | `{"restaurant_id":"R001"}` | Dish IDs, price, ETA, rating, spice, diet, listed allergens and eligibility reasons |
+| `add_to_cart` | `{"dish_id":"D0001","quantity":1}` | Defaults to one portion. Include any additional hard limits on the add. |
+| `view_cart` | `{}` | Current version, items, total, delivery estimate and warnings |
+| `preview_order` | `{}` or `{"version":1}` | Exact cart, five-minute confirmation ID, expiry and approval steps |
+| `place_order` | `{"confirmation_id":"<from preview>"}` | After consent, places once and returns an order ID. Same-credential retries return that receipt. |
+| `track_order` | `{"order_id":"<from placement>"}` | Status, original ETA, events and cancellation eligibility |
+| `cancel_order` | `{"order_id":"<from placement>"}` | Cancels before preparation starts |
+| `set_cart_quantity` | `{"version":1,"dish_id":"D0001","quantity":2}` | Sets an absolute quantity |
+| `remove_from_cart` | `{"version":2,"dish_id":"D0001"}` | Removes one line |
+| `swap_cart_item` | `{"version":1,"dish_id":"D0001","replacement_id":"D0005"}` | Replaces a dish atomically at the same restaurant |
+| `list_orders` | `{}` | Up to 20 recent orders |
+
+Examples are independent. For instance D0001 costs ₹343 and exceeds the ₹300 search example. Use the IDs and version returned by the current session. Amounts are INR and ETAs are minutes. Search is read-only. Repeat stricter `diet`, `exclude_allergens`, `max_total` and `max_eta_minutes` on the add to persist them on the cart. The saved diet and allergens always apply. A restaurant switch requires `switch_restaurant: true` and the current version after asking the user.
+
+Tool failures set `isError` and return a stable `code`, an `error` message and a `recovery` hint. On `STALE_CART`, read the cart again. On `APPROVAL_REQUIRED`, complete the original preview's browser flow before retrying. An invalid, replaced or expired confirmation requires a new preview and fresh consent. HTTP 401 indicates invalid credentials and HTTP 403 indicates an untrusted origin. Never include a user ID in tool arguments.
+
+### Try the underlying REST API
 
 Try the vegetarian Bengaluru example with no listed peanuts, a 30-minute ETA and a maximum total of ₹300. Then inspect a restaurant menu.
 

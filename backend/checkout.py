@@ -24,7 +24,8 @@ def preview_order(db, actor, version):
     verify(db, actor)
     data = snapshot(db, state)
     cart = data["cart"]
-    assert_version(cart, version)
+    if version is not None:
+        assert_version(cart, version)
     if not cart["lines"]:
         raise Problem("EMPTY_CART", "Add a dish before checking out.")
     require_allowed(cart, actor)
