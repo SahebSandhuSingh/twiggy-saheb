@@ -2,25 +2,30 @@
   "name": "twiggy-genie",
   "version": "0.1.0",
   "private": true,
-  "engines": { "node": ">=22.18" },
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "lint": "biome check src scripts tests drizzle.config.ts next.config.ts",
+    "lint": "biome check src scripts tests drizzle.config.ts next.config.ts playwright.config.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "tsx scripts/seed.ts",
     "db:cleanup": "tsx scripts/cleanup.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "db:local": "bash scripts/local-db.sh",
+    "db:stop": "bash scripts/local-db.sh stop",
+    "test:browser": "playwright test"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5",
     "@fontsource-variable/fraunces": "^5",
     "better-auth": "1.7.31",
     "drizzle-orm": "^0.45.2",
-    "lucide-react": "latest",
+    "lucide-react": "^1.96.0",
     "next": "16.5.3",
     "pg": "^8",
     "react": "^19",
@@ -29,6 +34,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^24",
     "@types/pg": "^8",
     "@types/react": "^19",
