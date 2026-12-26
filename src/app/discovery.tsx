@@ -18,6 +18,7 @@ import type { Menu, Results } from "../lib/commerce/discovery";
 import { cuisines } from "../lib/commerce/filters";
 import { dishPhoto } from "../lib/commerce/photos";
 import { allergenLabels, allergens, dietLabels, diets, type Profile } from "../lib/profile";
+import { useShopping } from "./shopping";
 import "./discovery.css";
 
 type Venue = Results["restaurants"][number];
@@ -269,11 +270,13 @@ function Rating({ value }: { value: number }) {
   );
 }
 function MenuSheet({
+  add,
   venue,
   query,
   dismiss,
 }: {
   venue: Venue;
+  add: (item: Menu["items"][number]) => void;
   query: string;
   dismiss: () => void;
 }) {
@@ -340,6 +343,14 @@ function MenuSheet({
                         {item.quantity} × {price(item.price)}
                       </small>
                     )}
+                    <button
+                      className="add-item"
+                      type="button"
+                      aria-label={`Add ${item.name} to cart`}
+                      onClick={() => add(item)}
+                    >
+                      Add +
+                    </button>
                   </strong>
                 </li>
               ))}
@@ -416,6 +427,7 @@ type Props = {
   failed: boolean;
 };
 export default function Discovery({ profile, name, logo, signOut, failed }: Props) {
+  const shop = useShopping();
   const [selection, set] = useState(initial);
   const [filtersOpen, showFilters] = useState(false);
   const [venue, showVenue] = useState<Venue | null>(null);
@@ -454,13 +466,14 @@ export default function Discovery({ profile, name, logo, signOut, failed }: Prop
   };
   return (
     <main className="explore">
-      <nav aria-label="Account">
+      <nav className="account-bar" aria-label="Account">
         {logo}
         <a className="location" href={prefsLink}>
           <MapPin size={18} />
           {profile.city}
           <ChevronDown size={15} />
         </a>
+        {shop.buttons}
         <a className="preferences" href={prefsLink} aria-label="Preferences">
           <span>{name.trim()[0]?.toUpperCase()}</span>Preferences
         </a>
@@ -587,7 +600,32 @@ export default function Discovery({ profile, name, logo, signOut, failed }: Prop
           dismiss={() => showFilters(false)}
         />
       )}
-      {venue && <MenuSheet venue={venue} query={query} dismiss={() => showVenue(null)} />}
+      {shop.drawer}
+      {venue && (
+        <MenuSheet
+          add={(item) => {
+            showVenue(null);
+            shop.add({
+              dishId: item.id,
+              quantity: item.quantity,
+              restaurantId: venue.id,
+              restaurantName: venue.name,
+              name: item.name,
+              constraints: {
+                diet: selection.diet ? (selection.diet as Profile["diet"]) : undefined,
+                exclude: selection.exclude
+                  ? (selection.exclude.split(",") as Profile["allergens"])
+                  : undefined,
+                maxTotal: selection.maxTotal ? Number(selection.maxTotal) : undefined,
+                maxEta: selection.maxEta ? Number(selection.maxEta) : undefined,
+              },
+            });
+          }}
+          venue={venue}
+          query={query}
+          dismiss={() => showVenue(null)}
+        />
+      )}
     </main>
   );
 }

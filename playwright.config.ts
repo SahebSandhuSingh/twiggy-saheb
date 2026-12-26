@@ -11,6 +11,6 @@ export default defineConfig({
   webServer: {
     command: "npm run start -- --hostname 127.0.0.1 --port 3157",
     url: baseURL,
-    env: { DATABASE_URL: testUrl, BETTER_AUTH_URL: baseURL },
+    env: { TWIGGY_API_PORT: "8157", DATABASE_URL: testUrl, BETTER_AUTH_URL: baseURL },
   },
 });

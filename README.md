@@ -1,18 +1,30 @@
 # Twiggy Genie
 
-Phase 2 adds personalised restaurant discovery, menu browsing and server-side dietary, budget and delivery filters. This local prototype supports accounts and disposable evaluation identities. Carts, checkout, MCP and Genie chat are still to come. Use fictional delivery details.
+Phase 3 adds a persistent cart, order review, simulated checkout, tracking and cancellation to personalised restaurant discovery. Use fictional delivery details. There are no payments or real deliveries. The remote MCP server and Genie chat are planned for later phases.
 
 ## Run locally
 
-Use Node.js 22.18+ (24 recommended), npm, OpenSSL, Bash and PostgreSQL 16 with the server and client tools on your PATH. No cloud account or API key is needed.
+Use Python 3.12, Node.js 22.18+ (24 recommended), npm, OpenSSL, Bash and PostgreSQL 16 with the server and client tools on your PATH. No cloud account or API key is needed.
 
 ```sh
 npm ci
+python3.12 -m venv .local/py
+.local/py/bin/python -m pip install -r backend/requirements.txt
 npm run db:local
 npm run db:migrate
 npm run db:seed
 npm run dev
 ```
+
+Both `npm run dev` and `npm run start` launch Next.js and a loopback FastAPI service. Visit the website on port 3000. Next.js forwards `/api/*` to Python on port 8000 and retrieves the initial session for page rendering. Set `TWIGGY_API_PORT` to change the internal port. For API-only development, run `.local/py/bin/python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000`.
+
+### Upgrading from the TypeScript backend
+
+Keep the existing database and `.env`. The Python migration runner reads the original SQL files and checksums in the existing PostgreSQL migration journal. Run `npm run db:migrate` without resetting the database. Existing accounts, password hashes, profiles, carts and order history stay in place. Sign in again with your existing password and refresh any pending checkout preview. The Python service issues new browser cookies. The original environment names `BETTER_AUTH_URL` and `BETTER_AUTH_SECRET` still configure the trusted browser origin and session key.
+
+### Backend layout
+
+FastAPI routes and Pydantic inputs live in [backend](backend/). Python owns all application writes through Psycopg and PostgreSQL transactions. [Identity](backend/identity.py) handles sign-in, sessions, profiles and evaluation tokens. [Catalogue](backend/catalogue.py) contains the shared food and delivery rules used by [cart](backend/cart.py), [checkout](backend/checkout.py) and [order tracking](backend/orders.py). [Database setup](backend/db.py) and [catalogue import](backend/manage.py) run through the existing npm commands. The browser components still use the same JSON paths and fields.
 
 Open [localhost:3000](http://localhost:3000) and choose **Create an account**. Set a password of at least 10 characters. Select a supported city, enter a delivery address, choose your diet and any listed allergens, and save your budget in whole rupees. Saving opens discovery. Returning users with a profile go straight there. Select the profile initial or city to edit preferences. The exact origin matters for cookie-backed writes. Use localhost rather than the numeric IP for this configuration.
 
@@ -33,7 +45,7 @@ TOKEN=$(curl -fsS "$BASE/api/eval/token" \
 curl -fsS "$BASE/api/profile" -H "Authorization: Bearer $TOKEN"
 ```
 
-Each request creates a fresh account, even with identical input. The opaque token is valid for 24 hours. Its SHA-256 digest is stored in PostgreSQL. Use it on profile and catalogue reads. Evaluation credentials cannot update dietary restrictions or budgets.
+Each request creates a fresh account, even with identical input. The opaque token is valid for 24 hours. Its SHA-256 digest is stored in PostgreSQL. It grants access to that test user's profile, catalogue, cart and orders. Evaluation credentials cannot edit the profile or revise an active cart's hard budget.
 
 Try the vegetarian Bengaluru example with no listed peanuts, a 30-minute ETA and a maximum total of ₹300. Then inspect a restaurant menu.
 
@@ -43,6 +55,28 @@ curl -fsS "$BASE/api/restaurants?minSpice=4&maxEta=30&maxTotal=300" \
 
 curl -fsS "$BASE/api/restaurants/R001/menu" \
   -H "Authorization: Bearer $TOKEN" | jq '.items[] | {id,name,eligible,reasons}'
+```
+
+To try checkout, use a fresh token from the example above and the default catalogue snapshot. D0001 is a ₹343 vegetarian dosa from R001. The example sends the current cart version with each edit, places a simulated order after review and fetches the receipt.
+
+```sh
+twiggy_request() {
+  endpoint="$1"
+  shift
+  curl -fsS "$BASE/api/$endpoint" -H "Authorization: Bearer $TOKEN" \
+    -H 'Content-Type: application/json' "$@"
+}
+VERSION=$(twiggy_request cart | jq -er .version)
+CART=$(twiggy_request cart -d "{\"action\":\"add\",\"version\":$VERSION,\"dishId\":\"D0001\"}")
+PREVIEW=$(twiggy_request orders/preview -d "$(echo "$CART" | jq -c '{version}')")
+echo "$PREVIEW" | jq .cart
+```
+
+After reviewing the displayed cart, confirm and fetch the receipt.
+
+```sh
+ORDER=$(twiggy_request orders/place -d "$(echo "$PREVIEW" | jq -c '{confirmation_id}')")
+twiggy_request "orders/$(echo "$ORDER" | jq -er .id)" | jq
 ```
 
 Revoke and clean up after testing.
@@ -86,11 +120,34 @@ Travel time uses the Haversine distance in kilometres at a simulated 20 km/h rou
 
 Vegetarian requires veg, Jain also requires the Jain flag, eggetarian permits veg and egg, and nonveg permits all three. Listed allergens are checked separately. These checks do not establish kitchen cross-contact safety. The 46 local food photos are AI-generated illustrations shared by dish variants. They are never used to infer ingredients.
 
+## Cart and checkout
+
+Open a menu and select **Add**. Use the cart to adjust quantities, swap dishes, review the delivery address and confirm the bill. Select the history icon to reopen a receipt. Signed-in browser writes require a matching Origin. All amounts in the API are in rupees.
+
+| Endpoint | Behaviour |
+| --- | --- |
+| `GET /api/cart` | Returns the caller's version, items, applicable constraints, price, ETA and eligibility issues. |
+| `POST /api/cart` | Send the current `version` and an `action`. Use `add` or `set` with `dishId` and `quantity` from 1 to 100. Add defaults to one. Use `swap` with `dishId` and `replacementId`, `remove` with `dishId`, or `clear` for the entire cart. |
+| `POST /api/orders/preview` | Send `version` to receive a cart snapshot, `confirmation_id`, `expiresAt` and an optional `approval_url`. |
+| `POST /api/orders/approve` | Browser session plus `confirmation_id` and `decision` of `approve`, `high_value` or `decline`. Send `acknowledgeBudget: true` on the first approval if over budget. A bearer caller may only decline here. |
+| `POST /api/orders/place` | Send `confirmation_id` with the credential used for preview. A successful retry returns the same order ID. |
+| `GET /api/orders` | Returns the 20 most recent orders for this account. |
+| `GET /api/orders/{id}` | Returns the receipt and chronological status events. |
+| `POST /api/orders/{id}/cancel` | Cancels during PLACED or ACCEPTED. Repeating a successful cancellation returns the cancelled receipt. |
+
+One restaurant per cart. Confirm a switch before retrying an add with `switchRestaurant: true`. A stale write returns HTTP 409 with `STALE_CART` and the latest cart. Failed swaps preserve the original. An add can tighten `constraints` with `diet`, `exclude`, `maxEta` or `maxTotal`. They apply to the whole cart until emptied. Only the signed-in owner can use the `limit` action to revise `maxTotal` or remove it with `null`. The default profile budget filters discovery. If quantities or multiple items push the bill over it, checkout requires explicit acknowledgement. An explicit order limit blocks the edit.
+
+The five-minute preview belongs to one account and credential. A new preview, cart edit, profile update or decline invalidates it. Placement locks the cart and preview and checks current availability, diet, allergens, address, prices, ETA and totals against the snapshot. One transaction saves the receipt and initial event, consumes the preview and empties the cart. Each browser checkout requires approval after review. Totals **above ₹2,000** require another approval of that same total.
+
+Ordinary evaluation orders support preview followed by placement. For over-budget or high-value test orders, open the returned `approval_url` in a browser, complete the review and then call placement with the original credential and confirmation ID. The URL fragment holds a short-lived secret for this preview. The browser submits it to `POST /api/orders/handoff`. Anyone with this link can view and approve or decline that test preview. The link cannot place an order and contains no bearer token. This flow demonstrates possession only. Real accounts use signed-in browser approval.
+
+The simulator records PLACED at 0 seconds, ACCEPTED at 10, PREPARING at 35, OUT_FOR_DELIVERY at 65 and DELIVERED at 95. Cancellation is terminal. The tracking view polls every 2.5 seconds. Reads and cancellation reconcile missed events against the original creation time, including after restarts. The accelerated demo schedule is independent of the estimated delivery time.
+
 ## Identity and access
 
 | Endpoint | Access and effect |
 | --- | --- |
-| POST /api/auth/sign-up/email | Creates an email/password account and signs in with Better Auth |
+| POST /api/auth/sign-up/email | Creates an email/password account and opens a seven-day browser session |
 | POST /api/auth/sign-in/email | Opens a browser session |
 | POST /api/auth/sign-out | Signs out the active browser session |
 | GET /api/auth/get-session | Returns the active browser session |
@@ -99,7 +156,7 @@ Vegetarian requires veg, Jain also requires the Jain flag, eggetarian permits ve
 | POST /api/eval/token | Issues a new disposable user and token. Shared ceiling of 180 requests per minute. |
 | DELETE /api/eval/token | Revokes the presented bearer token |
 
-No profile route accepts a user ID. Browser credentials never carry an evaluation flag supplied by the client. The local sign-in rate limiter shares a per-path bucket because the app does not trust client-supplied IP headers. Revisit trusted proxy configuration for any new deployment. Email verification and password recovery are outside the current prototype.
+No profile route accepts a user ID. Browser credentials never carry an evaluation flag supplied by the client. The Python service verifies scrypt passwords and stores keyed digests of new opaque session tokens. Cookies are HttpOnly, SameSite Lax and Secure on HTTPS. Sign-in and registration each allow three attempts per ten-second window across the local service. Revisit trusted proxy configuration and rate limits before public deployment. Email verification and password recovery are outside the current prototype.
 
 ## Data and tests
 
@@ -113,6 +170,8 @@ npm run build
 npm run test:browser
 ```
 
-Run these in order. The integration suite migrates and seeds the test database. Playwright uses installed Google Chrome and starts the production build on port 3157 against that test database. Screenshots go under `.local/reports/`. Tests cover onboarding, isolation, token lifecycle, all 40 profile inputs, menu and search responses, 12,000 dish/diet pairs, 21,000 single-allergen checks, the eight untrusted descriptions, ranking, overnight hours and ETA boundaries. These tests do not evaluate the 40 natural-language ordering tasks end to end.
+Run these in order. The pytest integration suite migrates and seeds the test database. Playwright uses installed Google Chrome and starts the production build on port 3157 with a separate Python service on port 8157 against that test database. Screenshots go under `.local/reports/`. Tests cover onboarding, isolation, token lifecycle, compatibility with existing password hashes, all 40 profile inputs, menu and search responses, 12,000 dish/diet pairs, 21,000 single-allergen checks, the eight untrusted descriptions, ranking, overnight hours and ETA boundaries. These tests do not evaluate the 40 natural-language ordering tasks end to end.
+
+Checkout tests cover competing edits, exact ₹1,999 / ₹2,000 / ₹2,001 totals, invalid and expired confirmations, changed prices and profiles, closed restaurants, duplicate placement, cancellation races and simulator catch-up. Browser tests exercise menu-to-order and the disposable user's two-step approval link.
 
 To preview the production build locally after stopping the development server, run `npm run start -- --hostname 127.0.0.1` and visit [localhost:3000](http://localhost:3000).

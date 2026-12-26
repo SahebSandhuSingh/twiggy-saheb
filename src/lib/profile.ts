@@ -1,5 +1,3 @@
-import { z } from "zod";
-
 export const cities = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"] as const;
 export const cityCenters: Record<(typeof cities)[number], [number, number]> = {
   Bengaluru: [12.9716, 77.5946],
@@ -34,64 +32,11 @@ export const allergenLabels = {
   soy: "Soy",
   tree_nut: "Tree nuts",
 };
-const aliases = new Map([
-  ["milk", "dairy"],
-  ["peanuts", "peanut"],
-  ["groundnut", "peanut"],
-  ["tree_nuts", "tree_nut"],
-  ["eggs", "egg"],
-  ["soya", "soy"],
-]);
-export const allergen = z
-  .string()
-  .trim()
-  .toLowerCase()
-  .transform((input) => {
-    const value = input.replace(/[- ]+/g, "_");
-    return aliases.get(value) ?? value;
-  })
-  .pipe(z.enum(allergens));
-
-export const evalInput = z.strictObject({
-  city: z.enum(cities),
-  diet: z.enum(diets),
-  allergens: z
-    .array(allergen)
-    .max(30)
-    .transform((items) => [...new Set(items)]),
-  budget: z.number().int().min(1).max(1000000).default(500),
-});
-export const profileInput = evalInput
-  .extend({
-    budget: evalInput.shape.budget.removeDefault(),
-    address: z.string().trim().min(3).max(240),
-    point: z
-      .strictObject({
-        latitude: z.number().min(-90).max(90),
-        longitude: z.number().min(-180).max(180),
-      })
-      .optional(),
-  })
-  .refine(
-    ({ city, point }) => {
-      const [lat, lng] = cityCenters[city];
-      return (
-        !point ||
-        (Math.abs(point.latitude - lat) <= 0.45 && Math.abs(point.longitude - lng) <= 0.45)
-      );
-    },
-    { path: ["point"], message: "Choose coordinates in the selected delivery area." },
-  );
-export type Profile = z.output<typeof profileInput>;
-export function profileValues({ city, diet, allergens, address, budget, point }: Profile) {
-  const [latitude, longitude] = cityCenters[city];
-  return {
-    city,
-    diet,
-    allergens,
-    address,
-    latitude: point?.latitude ?? latitude,
-    longitude: point?.longitude ?? longitude,
-    budgetPaise: budget * 100,
-  };
-}
+export type Profile = {
+  city: (typeof cities)[number];
+  diet: (typeof diets)[number];
+  allergens: (typeof allergens)[number][];
+  address: string;
+  budget: number;
+  point?: { latitude: number; longitude: number };
+};

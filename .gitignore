@@ -9,3 +9,8 @@ next-env.d.ts
 .DS_Store
 .pnpm-store/
 .local/
+
+__pycache__/
+.pytest_cache/
+*.pyc
+.ruff_cache/
