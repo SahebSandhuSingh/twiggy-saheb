@@ -3,7 +3,11 @@ import { auth } from "../lib/auth";
 import { readProfile } from "../lib/preferences";
 import Account from "./account";
 
-export default async function Home() {
+export default async function Home({
+  searchParams,
+}: {
+  searchParams: Promise<{ preferences?: string }>;
+}) {
   const session = await auth.api.getSession({ headers: await headers() });
   const viewer = session
     ? {
@@ -12,5 +16,5 @@ export default async function Home() {
         profile: await readProfile(session.user.id),
       }
     : null;
-  return <Account viewer={viewer} />;
+  return <Account viewer={viewer} editing={(await searchParams).preferences === "edit"} />;
 }

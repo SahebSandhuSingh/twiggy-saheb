@@ -2,7 +2,6 @@
 
 import {
   ArrowRight,
-  Check,
   Eye,
   EyeOff,
   IndianRupee,
@@ -13,7 +12,16 @@ import {
   UserRound,
 } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { allergenLabels, allergens, cities, dietLabels, diets, type Profile } from "../lib/profile";
+import {
+  allergenLabels,
+  allergens,
+  cities,
+  cityCenters,
+  dietLabels,
+  diets,
+  type Profile,
+} from "../lib/profile";
+import Discovery from "./discovery";
 
 type Viewer = { name: string; email: string; profile: Profile | null };
 
@@ -73,7 +81,7 @@ function Login() {
         register ? "/api/auth/sign-up/email" : "/api/auth/sign-in/email",
         register ? { ...info, name } : info,
       );
-      window.location.reload();
+      window.location.replace("/");
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);
@@ -172,32 +180,47 @@ function Login() {
 }
 
 function Preferences({ viewer }: { viewer: Viewer }) {
-  const [saved, setSaved] = useState(viewer.profile);
+  const saved = viewer.profile;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [updated, setUpdated] = useState(false);
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     setBusy(true);
     setError("");
-    setUpdated(false);
+
     try {
       const address = String(form.get("address")).trim();
       if (address.length < 3) throw new Error("Please enter a delivery address.");
-      const reply = await submit(
+      const lat = String(form.get("latitude")).trim(),
+        lng = String(form.get("longitude")).trim();
+      const point = lat || lng ? { latitude: Number(lat), longitude: Number(lng) } : undefined;
+      const city = String(form.get("city")) as Profile["city"];
+      const [centerLat, centerLng] = cityCenters[city];
+      if (
+        point &&
+        (!lat ||
+          !lng ||
+          Math.abs(point.latitude - centerLat) > 0.45 ||
+          Math.abs(point.longitude - centerLng) > 0.45)
+      )
+        throw new Error(
+          "Enter both coordinates within 0.45° of the city centre, or clear both fields.",
+        );
+      await submit(
         "/api/profile",
         {
           address,
-          city: form.get("city"),
+          city,
+          point,
           budget: Number(form.get("budget")),
           diet: form.get("diet"),
           allergens: form.getAll("allergens"),
         },
         "PUT",
       );
-      setSaved(reply.profile);
-      setUpdated(true);
+      window.location.replace("/");
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -213,7 +236,7 @@ function Preferences({ viewer }: { viewer: Viewer }) {
       <p className="sub">
         {viewer.name} · {viewer.email}
       </p>
-      <form onSubmit={save} onChange={() => setUpdated(false)}>
+      <form onSubmit={save}>
         <fieldset disabled={busy} className="fields">
           <div className="row">
             <label>
@@ -258,6 +281,24 @@ function Preferences({ viewer }: { viewer: Viewer }) {
               />
             </span>
           </label>
+          <details className="pin" open={!!saved?.point}>
+            <summary>Exact delivery coordinates (optional)</summary>
+            <div className="row">
+              {(["latitude", "longitude"] as const).map((axis) => (
+                <label key={axis}>
+                  {axis === "latitude" ? "Latitude" : "Longitude"}
+                  <span className="input">
+                    <input
+                      type="number"
+                      step="any"
+                      name={axis}
+                      defaultValue={saved?.point?.[axis]}
+                    />
+                  </span>
+                </label>
+              ))}
+            </div>
+          </details>
           <fieldset>
             <legend>Diet</legend>
             <div className="choices">
@@ -299,29 +340,40 @@ function Preferences({ viewer }: { viewer: Viewer }) {
             {error}
           </p>
         )}
-        <button type="submit" className="primary" disabled={busy || updated}>
-          {updated && <Check size={20} />}
-          {busy ? "Saving…" : updated ? "Preferences saved" : "Save preferences"}
+        <button type="submit" className="primary" disabled={busy}>
+          {busy ? "Saving…" : "Save preferences"}
+          <ArrowRight size={20} />
         </button>
-        <p className="note" role="status">
-          {updated
-            ? "Your food profile is up to date."
-            : "This demo uses city centres for delivery estimates."}
-        </p>
+        {saved && (
+          <a className="cancel" href="/">
+            Back to discovery
+          </a>
+        )}
+        <p className="note">Estimates use your city centre unless you enter coordinates.</p>
       </form>
     </div>
   );
 }
-export default function Account({ viewer }: { viewer: Viewer | null }) {
+export default function Account({ viewer, editing }: { viewer: Viewer | null; editing: boolean }) {
   const [failed, setFailed] = useState(false);
   const signOut = async () => {
     try {
       await submit("/api/auth/sign-out", {});
-      window.location.reload();
+      window.location.replace("/");
     } catch {
       setFailed(true);
     }
   };
+  if (viewer?.profile && !editing)
+    return (
+      <Discovery
+        profile={viewer.profile}
+        name={viewer.name}
+        logo={<Wordmark />}
+        signOut={signOut}
+        failed={failed}
+      />
+    );
   return (
     <main className={viewer ? "signed" : ""}>
       <section className="panel">

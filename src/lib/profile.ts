@@ -42,7 +42,7 @@ const aliases = new Map([
   ["eggs", "egg"],
   ["soya", "soy"],
 ]);
-const allergen = z
+export const allergen = z
   .string()
   .trim()
   .toLowerCase()
@@ -61,12 +61,37 @@ export const evalInput = z.strictObject({
     .transform((items) => [...new Set(items)]),
   budget: z.number().int().min(1).max(1000000).default(500),
 });
-export const profileInput = evalInput.extend({
-  budget: evalInput.shape.budget.removeDefault(),
-  address: z.string().trim().min(3).max(240),
-});
+export const profileInput = evalInput
+  .extend({
+    budget: evalInput.shape.budget.removeDefault(),
+    address: z.string().trim().min(3).max(240),
+    point: z
+      .strictObject({
+        latitude: z.number().min(-90).max(90),
+        longitude: z.number().min(-180).max(180),
+      })
+      .optional(),
+  })
+  .refine(
+    ({ city, point }) => {
+      const [lat, lng] = cityCenters[city];
+      return (
+        !point ||
+        (Math.abs(point.latitude - lat) <= 0.45 && Math.abs(point.longitude - lng) <= 0.45)
+      );
+    },
+    { path: ["point"], message: "Choose coordinates in the selected delivery area." },
+  );
 export type Profile = z.output<typeof profileInput>;
-export function profileValues({ city, diet, allergens, address, budget }: Profile) {
+export function profileValues({ city, diet, allergens, address, budget, point }: Profile) {
   const [latitude, longitude] = cityCenters[city];
-  return { city, diet, allergens, address, latitude, longitude, budgetPaise: budget * 100 };
+  return {
+    city,
+    diet,
+    allergens,
+    address,
+    latitude: point?.latitude ?? latitude,
+    longitude: point?.longitude ?? longitude,
+    budgetPaise: budget * 100,
+  };
 }

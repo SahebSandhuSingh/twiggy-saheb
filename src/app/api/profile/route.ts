@@ -1,14 +1,11 @@
 import { appOrigin, auth } from "../../../lib/auth";
-import { bearerOwner } from "../../../lib/evaluation";
 import { json, parseJson, unauthorized } from "../../../lib/http";
+import { requestOwner } from "../../../lib/identity";
 import { readProfile, saveProfile } from "../../../lib/preferences";
 import { profileInput } from "../../../lib/profile";
 
 export async function GET(request: Request) {
-  const headers = request.headers;
-  const userId = headers.has("authorization")
-    ? await bearerOwner(headers)
-    : (await auth.api.getSession({ headers }))?.user.id;
+  const userId = await requestOwner(request.headers);
   if (!userId) return unauthorized();
   return json({ profile: await readProfile(userId) });
 }

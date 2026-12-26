@@ -4,8 +4,8 @@ import "@fontsource-variable/fraunces";
 import "@fontsource-variable/fraunces/wght-italic.css";
 import "./globals.css";
 export const metadata: Metadata = {
-  title: "Twiggy · Your food profile",
-  description: "Set up your Twiggy account and manage delivery and food preferences.",
+  title: "Twiggy · Discover food",
+  description: "Discover nearby restaurants and dishes that fit your food preferences.",
 };
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

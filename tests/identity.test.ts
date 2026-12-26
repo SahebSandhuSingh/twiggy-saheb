@@ -4,6 +4,7 @@ import { eq, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import intents from "../data/intents.json";
+import { seed } from "../scripts/catalogue";
 import { POST as authenticate } from "../src/app/api/auth/[...all]/route";
 import { DELETE, POST } from "../src/app/api/eval/token/route";
 import { GET, PUT } from "../src/app/api/profile/route";
@@ -38,6 +39,7 @@ const read = (headers: Record<string, string>) =>
   GET(request("/api/profile", "GET", undefined, headers));
 beforeAll(async () => {
   await migrate(db, { migrationsFolder: "drizzle" });
+  await seed();
 });
 afterAll(async () => {
   await pool.end();
