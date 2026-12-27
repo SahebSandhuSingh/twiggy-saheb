@@ -5,6 +5,7 @@ import {
   Check,
   Clock3,
   Flame,
+  Heart,
   History,
   ListChecks,
   MapPin,
@@ -32,6 +33,8 @@ import {
 } from "./genie-stage";
 import { call, rupees } from "./review";
 import "./genie.css";
+import { Dictate, ReadAloud, Safety } from "./genie-extras";
+import { GroupInvite } from "./group-invite";
 
 type Step = { name: string; ms: number; outcome: string };
 type Message = {
@@ -76,6 +79,7 @@ type Thread = {
   pending: { kind: "switch" | "cancel"; ref: string } | null;
   choices: Choice[];
   matches: number | null;
+  personal?: string | null;
   swap: boolean;
   limits: { max_total?: number; max_eta_minutes?: number };
 };
@@ -133,7 +137,8 @@ function Basket({
   send,
   busy,
   profile,
-}: Pick<Props, "cart" | "profile"> & {
+  refresh,
+}: Pick<Props, "cart" | "profile" | "refresh"> & {
   review: Review | null;
   ack: boolean;
   setAck: (value: boolean) => void;
@@ -162,6 +167,9 @@ function Basket({
         <ShoppingBag size={18} />
         {current ? "Order preview" : "Live cart"}
       </h3>
+      {cart?.lines.length ? (
+        <GroupInvite key={cart.restaurant?.id} cart={cart} refresh={refresh} />
+      ) : null}
       {outdated && <p className="order-warning">Your cart changed. Ask for a new preview.</p>}
       {data?.lines.length ? (
         <>
@@ -320,6 +328,7 @@ async function readStream(response: Response, onEvent: (name: string, data: stri
 
 const presets = [
   { title: "Best deals", command: "Find the best deals", Icon: Tag },
+  { title: "For you", command: "Recommend for me", Icon: Heart },
   { title: "Fastest delivery", command: "Show me the fastest meals", Icon: Zap },
   {
     title: "Spicy under ₹300",
@@ -405,14 +414,15 @@ export function Genie({ name, logo, initialQuery, profile, cart, refresh }: Prop
   const pending = thread?.pending;
   const order = recent?.order;
   const stale = !!review && !!cart && review.cart.version < cart.version;
-  const isDeal = choices.some((d) => d.badge);
+  const personal = thread?.personal;
+  const isDeal = !personal && choices.some((d) => d.badge);
   const hasCart = !!(review || cart?.lines.length);
   const first = name.trim().split(" ")[0];
   const subtitle = recent?.answer ?? "";
   const startOver = recent?.user.toLowerCase() === "new chat";
   const showAnswer =
     !startOver &&
-    (!isDeal || !recent?.trace.some((step) => step.name === "search_restaurants")) &&
+    ((!isDeal && !personal) || !recent?.trace.some((step) => step.name === "search_restaurants")) &&
     (!review ||
       stale ||
       review.stage === "high_value" ||
@@ -531,11 +541,13 @@ export function Genie({ name, logo, initialQuery, profile, cart, refresh }: Prop
     : review && !stale
       ? "Ready for review"
       : choices.length
-        ? isDeal
-          ? `Best deals in ${profile.city}`
-          : thread?.swap
-            ? "Swap your dish"
-            : "Genie’s picks"
+        ? personal
+          ? `${personal} picks for you`
+          : isDeal
+            ? `Best deals in ${profile.city}`
+            : thread?.swap
+              ? "Swap your dish"
+              : "Genie’s picks"
         : pending
           ? "One more check"
           : hasCart
@@ -639,6 +651,7 @@ export function Genie({ name, logo, initialQuery, profile, cart, refresh }: Prop
                           : "Try “Find the best dosa under ₹300”"
                       }
                     />
+                    <Dictate disabled={busy} fill={setDraft} />
                     <button
                       type="submit"
                       disabled={busy || !draft.trim()}
@@ -676,6 +689,24 @@ export function Genie({ name, logo, initialQuery, profile, cart, refresh }: Prop
                   {rupees(limit)} budget
                   {thread?.limits.max_eta_minutes ? ` · ${thread.limits.max_eta_minutes} min` : ""}
                 </span>
+                <Safety />
+                {!busy && recent && (
+                  <ReadAloud
+                    key={recent.id}
+                    text={
+                      review
+                        ? `${review.cart.lines.map((d) => `${d.quantity} times ${d.name}`).join(", ")}. ${subtitle}`
+                        : choices.length
+                          ? [
+                              subtitle,
+                              ...choices.map(
+                                (d) => `${d.name}, ${rupees(d.total)}, ${d.eta_minutes} minutes`,
+                              ),
+                            ].join(". ")
+                          : subtitle
+                    }
+                  />
+                )}
                 <span className="g-demo">Simulation only · No real payment or delivery</span>
               </div>
               {error && (
@@ -724,7 +755,15 @@ export function Genie({ name, logo, initialQuery, profile, cart, refresh }: Prop
                                 {thread.matches === 1 ? "restaurant" : "restaurants"} ·{" "}
                                 {isDeal
                                   ? "Compared by price, ETA and restaurant rating"
-                                  : "Ranked for your request"}
+                                  : personal
+                                    ? choices.some(
+                                        (c) =>
+                                          c.badge === "Ordered before" ||
+                                          c.badge === "Familiar place",
+                                      )
+                                      ? "Based on past orders and time in India"
+                                      : "Based on time in India and your preferences"
+                                    : "Ranked for your request"}
                               </p>
                             ) : null}
                           </div>
@@ -785,6 +824,7 @@ export function Genie({ name, logo, initialQuery, profile, cart, refresh }: Prop
                         send={send}
                         busy={busy}
                         profile={profile}
+                        refresh={refresh}
                       />
                     )}
                   </div>

@@ -12,10 +12,11 @@ import {
   Store,
   Tag,
 } from "lucide-react";
-import { type CSSProperties, useEffect, useState } from "react";
+import type { CSSProperties } from "react";
 import { type Receipt, stages } from "../lib/commerce/contracts";
 import { dishPhoto } from "../lib/commerce/photos";
-import { call, rupees } from "./review";
+import { useLiveOrder } from "./live-order";
+import { rupees } from "./review";
 
 type Tile = {
   dish_id: string;
@@ -231,37 +232,14 @@ export function Delivery({
   send: (text: string) => void;
   busy: boolean;
 }) {
-  const [live, setLive] = useState<Receipt>();
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    async function reload() {
-      try {
-        const data = await call<Receipt>(`orders/${order.id}`, undefined, controller.signal);
-        if (controller.signal.aborted) return;
-        setLive(data);
-        setFailed(false);
-        if (data.status === "CANCELLED" || data.status === "DELIVERED") return;
-      } catch {
-        if (controller.signal.aborted) return;
-        setFailed(true);
-      }
-      timer = setTimeout(reload, 4000);
-    }
-    reload();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [order.id]);
+  const { live, failed } = useLiveOrder(order.id);
   const status = live?.status ?? order.status;
   const cancelled = status === "CANCELLED";
   const index = cancelled ? -1 : stages.indexOf(status);
   return (
     <div className="g-delivery">
       <div className="g-section">
-        <h2>{cancelled ? "Order cancelled" : captions[index]}</h2>
+        <h2 aria-live="polite">{cancelled ? "Order cancelled" : captions[index]}</h2>
         <b>#{order.id.slice(0, 8).toUpperCase()}</b>
       </div>
       {!cancelled && (

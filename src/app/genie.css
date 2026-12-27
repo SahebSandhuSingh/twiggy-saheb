@@ -142,7 +142,7 @@ body:has(.genie[open]) {
 .g-hero {
   isolation: isolate;
   position: relative;
-  overflow: hidden;
+  overflow: clip;
   border-radius: 30px;
   background: radial-gradient(ellipse at 2% 100%, #c83503, transparent 67%), #fa4806;
   color: var(--paper);
@@ -252,7 +252,7 @@ body:has(.genie[open]) {
 }
 .g-presets {
   margin-top: 16px;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 .g-presets button {
@@ -263,7 +263,7 @@ body:has(.genie[open]) {
   background: #8720002e;
   border: 1px solid #fff8df85;
   border-radius: 23px;
-  padding: 6px 13px;
+  padding: 6px 10px;
   font-weight: 620;
   color: #fffaf0;
 }

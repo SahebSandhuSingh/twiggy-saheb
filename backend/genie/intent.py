@@ -191,8 +191,75 @@ def constraints(f):
     return {k: v for k, v in f.items() if k in LIMITS}
 
 
+def uses_hinglish(text):
+    return bool(
+        re.search(
+            r"\b(?:mujhe|kuch|dikha\w*|batao|kar do|chahiye|teekha|mirchi|pehla|doosra|teesra|mere liye|kam mirch|bina|ki jagah)\b",
+            normal(text),
+        )
+    )
+
+
+def hinglish(text):
+    # Translate common Roman Hindi phrases before extracting constraints. Never infer consent.
+    for phrase, replacement in (
+        (r"(?:order|add) (?:kar do|karo|karna)", "order"),
+        (r"(?:mungfali|moongfali|mungphali|moongphalli|singdana)", "peanut"),
+        (r"(?:dudh|doodh)", "milk"),
+        (r"(?:ande|anda)", "egg"),
+        (r"(?:shaakaahaari|shakahari|shakaahaari)", "vegetarian"),
+        (r"(?:rupay|rupaiye|rupaye|rupe|rupya|rupayeh)", "rupees"),
+        (r"(?:minat|minuton)", "minutes"),
+        (r"(\d+)\s*(?:se kam|tak|ke neeche|ke niche|ke andar)", r"under \1"),
+        (r"(?:mirchi?|teekh[ai]|tikh[ai]|spicy)\s+(?:kam|nahi|nahin|mat|kum)", "mild"),
+        (r"(?:kam|kum|bina)\s+(?:mirchi?|teekh[ai]|tikh[ai])", "mild"),
+        (r"(?:zyada|jyada) mirchi?", "spicy"),
+        (r"(?:nahi|nahin|nhi|nai)", "nahi"),
+        (r"mat (?:daalna|dalna|daalo|dalo|dena|rakho)", "nahi"),
+        (r"se (?:allergy|allergi)", "allergy"),
+        (r"(?:dikha do|dikhaao|dikha|batao|bata do|sujhao)", "show"),
+        (r"(?:sasti|saste|sasta)", "cheap"),
+        (r"(?:pehla|pehli|pehle)(?: wala| wali)?", "first"),
+        (r"(?:doosra|dusra|dusri|doosri)(?: wala| wali)?", "second"),
+        (r"(?:teesra|teesri)(?: wala| wali)?", "third"),
+        (r"(?:hata do|hatao|nikaal do|nikal do)", "remove"),
+        (r"(?:pichla order|pichli baar wala|roz wala|wahi phir se)", "my usual"),
+    ):
+        text = re.sub(rf"\b(?:{phrase})\b", replacement, text)
+    return text
+
+
 def parse(text):
-    t = normal(text)
+    t = hinglish(normal(text))
+    if re.search(r"\b(?:mat (?:mangao|mangana|bhejna|order|lagana)|order (?:nahi|mat))\b", t):
+        return Intent("question", question="Order rok diya hai. Kya dekhna chahenge?")
+    if t in {
+        "mere liye chuno",
+        "mere liye kuch batao",
+        "mere liye kuch suggest karo",
+        "for you",
+        "personalised picks",
+        "recommend for me",
+        "what should i eat now",
+    }:
+        return Intent("personal")
+    if t in {
+        "mera cart dikhao",
+        "cart dikhao",
+        "bill dikhao",
+        "cart show",
+        "mera cart show",
+        "bill show",
+        "cart mein kya hai",
+    }:
+        return Intent("preview")
+    if t in {"order cancel karo", "order cancel kar do", "mera order cancel karo", "cancel kar do"}:
+        return Intent("cancel")
+    amount = re.fullmatch(
+        r"(?:isko |isse |quantity )?(ek|do|teen|char|paanch|\d+) (?:kar do|karo|karna)", t
+    )
+    if amount:
+        t = "make it " + amount[1]
     if t in YES or t in NO:
         return Intent("yes" if t in YES else "no")
     if re.fullmatch(
@@ -390,7 +457,7 @@ def parse(text):
         qty = 2
     if qty is not None and not 1 <= qty <= 100:
         return Intent("question", question="How many portions would you like, from 1 to 100?")
-    if re.search(r"\b(?:don.t|do not|never|mat karo|not now|instead of ordering)\b", t):
+    if re.search(r"\b(?:don.t|do not|never|mat karo|mat karna|not now|instead of ordering)\b", t):
         return Intent("question", question="I’ve paused ordering. What would you like to look at?")
     if (
         swap
@@ -466,6 +533,7 @@ async def interpret(text, path, *, awaiting_exclusions=False):
         "ask_exclusions",
         "no_extras",
         "deals",
+        "personal",
         "pick",
         "taste",
     }:

@@ -28,6 +28,8 @@ import type { Menu } from "../lib/commerce/discovery";
 import type { History as OrderList } from "../lib/commerce/orders";
 import { dishPhoto } from "../lib/commerce/photos";
 import { allergenLabels, dietLabels } from "../lib/profile";
+import { GroupInvite } from "./group-invite";
+import { useLiveOrder } from "./live-order";
 import {
   call,
   Destination,
@@ -284,11 +286,22 @@ function CartView({
     </>
   );
 }
-function Tracking({ order, cancel, busy }: { order: Receipt; cancel: () => void; busy: boolean }) {
+function Tracking({
+  order: initial,
+  cancel,
+  busy,
+}: {
+  order: Receipt;
+  cancel: () => void;
+  busy: boolean;
+}) {
   const [confirm, setConfirm] = useState(false);
+  const { live, failed } = useLiveOrder(initial.id);
+  const order = live && live.events.length > initial.events.length ? live : initial;
   const cancelled = order.status === "CANCELLED";
   return (
     <>
+      {failed && <p role="status">Tracking paused. Reconnecting…</p>}
       <p className="order-id">Order #{order.id.slice(0, 8).toUpperCase()} · Simulation</p>
       <div className="timeline" aria-live="polite">
         {(cancelled ? order.events.map((e) => e.status) : stages).map((status) => {
@@ -371,28 +384,6 @@ export function useShopping() {
       setError("Your cart changed. Please review it again.");
     }
   }, [cart, preview, swap, next, page, busy]);
-  useEffect(() => {
-    if (page !== "tracking" || !order || ["CANCELLED", "DELIVERED"].includes(order.status)) return;
-    const controller = new AbortController();
-    const tick = async () => {
-      if (document.hidden || pending.current) return;
-      try {
-        const fresh = await call<Receipt>(`orders/${order.id}`, undefined, controller.signal);
-        if (!controller.signal.aborted)
-          setOrder((old) =>
-            old?.id === fresh.id && old.events.length <= fresh.events.length ? fresh : old,
-          );
-      } catch {
-        if (!controller.signal.aborted) setError("Updates paused. Retrying…");
-      }
-    };
-    const timer = setInterval(tick, 2500);
-    return () => {
-      controller.abort();
-      clearInterval(timer);
-    };
-  }, [order, page]);
-
   async function run(work: () => Promise<void>) {
     if (pending.current) return;
     pending.current = true;
@@ -522,6 +513,9 @@ export function useShopping() {
         <p role="alert" className="order-warning">
           {error}
         </p>
+      )}
+      {page === "cart" && cart && (
+        <GroupInvite key={cart.restaurant?.id} cart={cart} refresh={refresh} />
       )}
       {page === "cart" &&
         (cart ? (

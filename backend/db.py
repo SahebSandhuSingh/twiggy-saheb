@@ -54,4 +54,5 @@ def cleanup(db):
     db.execute("DELETE FROM eval_issue_windows WHERE minute < now()-interval '1 hour'")
     db.execute("DELETE FROM sessions WHERE expires_at <= now()")
     db.execute("DELETE FROM order_previews WHERE expires_at <= now()")
+    db.execute("DELETE FROM group_invites WHERE expires_at <= now()")
     return count

@@ -16,7 +16,7 @@ from ..db import pool
 from ..identity import actor_for
 from ..models import Approval, Input, Problem
 from .client import Tools, connect, previews
-from .intent import constraints, interpret, restrict
+from .intent import constraints, interpret, restrict, uses_hinglish
 from .planner import Plan, money, new_ref
 
 router = APIRouter(prefix="/api/genie")
@@ -40,6 +40,7 @@ def public(row):
         "choices": state.get("choices", []),
         "review": state.get("review"),
         "matches": state.get("matches"),
+        "personal": state.get("personal") if state.get("choices") else None,
         "limits": constraints(state.get("filters", {})),
         "swap": bool(state.get("swap") and state.get("choices")),
         "pending": {k: pending[k] for k in ("kind", "ref")} if pending else None,
@@ -146,13 +147,16 @@ async def respond(tools, actor, state, turn, intent):
         for key in ("choices", "swap", "edit", "refine"):
             state.pop(key, None)
         return "Okay, I’ve left your cart and orders unchanged."
+    hindi = uses_hinglish(turn.message)
     if intent.action in {"question", "clarify"}:
+        if hindi and not intent.question:
+            return "Kya khana pasand karenge, teekha, halka ya meetha?"
         return intent.question or "What sounds good today — spicy, mild or something sweet?"
     if intent.action == "reference" and pending:
         # Don't reinterpret an ambiguous reference as permission to switch or cancel.
         state["pending"] = pending
         return state["question"]
-    answer = await Plan(tools, state).run(intent)
+    answer = await Plan(tools, state, hinglish=hindi).run(intent)
     if intent.action == "no_extras":
         return "No extra exclusions. I’ll keep your existing food restrictions. " + answer
     return answer
@@ -189,6 +193,7 @@ async def process(request, turn, actor, row, queue):
                         "clarify",
                     }:
                         state.pop("matches", None)
+                        state.pop("personal", None)
                     answer = await respond(tools, actor, state, turn, intent)
                     # Reordering also reads the previous receipt. Show tracking only when
                     # the requested action is tracking or a confirmed order operation.

@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-Phase 5 adds **Ask Genie** to restaurant discovery. Genie uses the same authenticated MCP tools, Python catalogue, cart and checkout as other Twiggy clients. Orders are simulated. Use fictional delivery details. There are no payments or real deliveries.
+Open **Genie** beside restaurant search to compare meals, dictate requests or start a group order. Genie uses the same authenticated MCP tools, Python catalogue, cart and checkout as other Twiggy clients. Orders are simulated. Use fictional delivery details. There are no payments or real deliveries.
 
 ## Run locally
 
@@ -41,9 +41,27 @@ With a vegetarian Bengaluru profile, a ₹500 budget and an empty cart, try thes
 1. “Show me dosas” shows selectable dishes. Expand the tool trace to see what Genie checked.
 2. “The second one” rechecks the selected dish and previews the order.
 3. “Yes, but make it two” changes the quantity and replaces the approval.
-4. Check the total, acknowledge any budget overage, then type “yes” or use the order button. The delivery tracker refreshes every four seconds until delivery or cancellation. “Track order” checks the simulator through MCP. “Order my usual” reprices the most recent non-cancelled order of up to three different dishes.
+4. Check the total, acknowledge any budget overage, then type “yes” or use the order button. The delivery tracker receives live updates until delivery or cancellation. “Track order” checks the simulator through MCP. “Order my usual” reprices the most recent non-cancelled order of up to three different dishes.
 
 **New chat** clears this session’s conversation. It leaves the shared cart and its restrictions in place. If a cart limit needs raising, use the cart controls. For a lower-spice swap, ask “Swap the paneer for something less spicy” and select a verified replacement. English and common Hinglish phrases such as “kuch teekha dikhao” are supported. Unusual phrasing, unlisted ingredients and unfamiliar dish names may need clarification. Allergen checks use the dataset's labels and cannot verify kitchen cross-contact.
+
+### Phase 7 features
+
+- **For you** looks at up to 20 recent orders via MCP, filters out cancellations and checks the menu at a frequently ordered restaurant. It only suggests eligible dishes at current prices. The remaining cards favour breakfast, lunch, snack, dinner or late-night dishes on India time. A new user gets time-based suggestions immediately.
+- **Voice ordering** uses the browser’s speech APIs. Choose the microphone and **Start listening**, review the draft, then press **Go**. Dictation alone cannot submit an order. The speaker reads the current choices or preview. Browser support varies. Microphone access requires localhost or HTTPS and permission. Your browser may use its own speech service. Twiggy receives the submitted text, never the recording.
+- **Hinglish** accepts common Roman Hindi requests. Try “mujhe 500 rupaye ke andar veg dosa dikhao, moongfali mat daalna”, “pehla wala” and “isko do kar do”. Some suggestions and previews also reply in Hinglish. Use the visible approval controls to check the total.
+- **Safety demo** runs isolated, read-only examples of the catalogue field selection, allergen policy and hard cart limit. The example restaurant description is rendered as text in the demo only. It never enters the planner.
+- **Live delivery** uses the signed-in order stream at `GET /api/orders/{order_id}/events`. Each SSE receipt comes from the simulator. The server rechecks the credential and order ownership between events, and releases the database connection between checks. The browser retries with ordinary receipt reads if the stream disconnects. Disable response buffering for this route when hosting.
+
+### Share a group order
+
+1. Add a dish, then choose **Start a group order** in the cart or Genie preview. Set a maximum total for guest additions. Your existing hard limit still applies. Copy the private link and share it with trusted guests.
+2. A guest opens the link, enters a nickname, selects their diet and any allergens to exclude, then adds a dish. Use a separate private browser window for a local demo. Links using localhost work on the same device. Sharing between devices requires a reachable deployment.
+3. The host sees recent additions, can close the link, and reviews the updated total before ordering. Additions invalidate old previews. Guest preferences apply to their selections only. The host’s profile and cart rules apply to every dish.
+
+The link grants menu access and additions at one restaurant for 30 minutes. It cannot read the host’s address, place orders or edit existing items. Anyone with the link can add up to the shared limit, with at most 40 contributions per invitation. The server stores only a digest of the random link key. The key travels in the URL fragment and JSON request body. Close and reissue an invite if the link is lost. Checkout, an empty cart, switching restaurants and profile changes invalidate it. Run `npm run db:migrate` to install the group table before launching an upgraded server.
+
+The [Phase 7 browser test](tests/phase7.e2e.ts) uses an anonymous guest and a signed-in host, checks that the old preview expires and observes cancellation through the SSE stream. It stubs the audio APIs to avoid recording or playing real audio in CI.
 
 ### Optional free local model
 
@@ -226,7 +244,7 @@ The five-minute preview belongs to one account and credential. A new preview, ca
 
 Ordinary evaluation orders support preview followed by placement. For over-budget or high-value test orders, open the returned `approval_url` in a browser, complete the review and then call placement with the original credential and confirmation ID. The URL fragment holds a short-lived secret for this preview. The browser submits it to `POST /api/orders/handoff`. Anyone with this link can view and approve or decline that test preview. The link cannot place an order and contains no bearer token. This flow demonstrates possession only. Real accounts use signed-in browser approval.
 
-The simulator records PLACED at 0 seconds, ACCEPTED at 10, PREPARING at 35, OUT_FOR_DELIVERY at 65 and DELIVERED at 95. Cancellation is terminal. The tracking view polls every 2.5 seconds. Reads and cancellation reconcile missed events against the original creation time, including after restarts. The accelerated demo schedule is independent of the estimated delivery time.
+The simulator records PLACED at 0 seconds, ACCEPTED at 10, PREPARING at 35, OUT_FOR_DELIVERY at 65 and DELIVERED at 95. Cancellation is terminal. The tracking view subscribes to server-sent receipt updates. Reads and cancellation reconcile missed events against the original creation time, including after restarts. The accelerated demo schedule is independent of the estimated delivery time.
 
 ## Identity and access
 

@@ -109,6 +109,93 @@ def test_deal_comparison_and_auto_pick(fresh, api):
     assert all(step["name"] != "place_order" for step in review["trace"])
 
 
+def test_group_invite_scope_and_old_previews(fresh, api):
+    fresh("order D0001")
+    cart = api.get("/api/cart").json()
+    version = cart["version"]
+    invite = api.post("/api/groups", json={"version": version, "ceiling": 800}).json()
+    key = {"key": invite["key"]}
+    assert "key" not in api.get("/api/groups").json()
+    view = api.post("/api/groups/menu", json=key)
+    assert view.is_success
+    assert all(
+        x not in view.text
+        for x in ("Sample flat", "user_id", "address", "credential", "confirmation_id")
+    )
+    assert all(
+        "peanut" not in d["allergens"] and d["vegType"] == "veg" for d in view.json()["items"]
+    )
+    add = {
+        **key,
+        "version": version,
+        "dishId": "D0001",
+        "quantity": 1,
+        "name": "Ria",
+        "diet": "veg",
+        "allergens": [],
+    }
+    for change in ({"dishId": "D0010"}, {"dishId": "D2102"}, {"quantity": 2}, {"diet": "jain"}):
+        denied = api.post("/api/groups/add", json=add | change)
+        assert denied.status_code == 409 and "cart" not in denied.json()
+    assert api.post("/api/groups/add", json=add | {"switchRestaurant": True}).status_code == 400
+    assert (
+        api.post(
+            "/api/groups/add", json=add, headers={"origin": "https://unrelated.invalid"}
+        ).status_code
+        == 403
+    )
+    assert api.get("/api/cart").json() == cart
+    assert api.post("/api/groups/add", json=add).json()["guest"] == "Ria"
+    stale = api.post("/api/groups/add", json=add)
+    assert stale.json()["code"] == "STALE_CART" and "cart" not in stale.json()
+    assert api.get("/api/cart").json()["total"] == 686
+    assert not fresh("yes")["review"]
+    assert not api.get("/api/orders").json()
+    assert api.post("/api/groups/close", json={}).is_success
+    assert api.post("/api/groups/menu", json=key).status_code == 410
+
+
+def test_group_expiry_and_clear(fresh, api):
+    fresh("order D0001")
+    data = {"version": api.get("/api/cart").json()["version"], "ceiling": 1000}
+
+    def create():
+        return {"key": api.post("/api/groups", json=data).json()["key"]}
+
+    first = create()
+    second = create()
+    assert api.post("/api/groups/menu", json=first).status_code == 410
+    from backend.identity import digest
+
+    with pool.connection() as db:
+        db.execute(
+            "UPDATE group_invites SET expires_at=now() WHERE digest=%s", (digest(second["key"]),)
+        )
+    assert api.post("/api/groups/menu", json=second).status_code == 410
+    final = create()
+    fresh("remove this dish")
+    assert api.post("/api/groups/menu", json=final).status_code == 410
+
+
+def test_demo_and_hinglish(fresh, api):
+    before = api.get("/api/cart").json()
+    for case in ("injection", "allergy", "limit"):
+        result = api.get("/api/genie/safety/" + case).json()
+        assert result["blocked"] and result["evidence"]
+    result = fresh("mujhe ₹500 tak veg dosa dikhao, moongfali mat daalna")
+    assert result["limits"] == {"diet": "veg", "exclude_allergens": ["peanut"], "max_total": 500}
+    assert api.get("/api/cart").json() == before
+    assert "Kaunsa" in result["answer"]
+    item = result["choices"][0]
+    assert fresh("pehla wala")["review"]["cart"]["lines"][0]["dish_id"] == item["dish_id"]
+    assert parse("do masala dosa order kar do").action == "order"
+    assert parse("do masala dosa order kar do").quantity == 2
+    assert parse("isko teen kar do").quantity == 3
+    assert parse("paneer ki jagah kuch kam mirchi wala dikhao").filters["max_spice"] == 2
+    assert parse("order mat karna").action == "question"
+    assert parse("haan lekin do kar do").action != "yes"
+
+
 def test_checkout_and_usual(fresh, api):
     first = fresh("order D0001")
     assert first["review"], first
@@ -120,6 +207,10 @@ def test_checkout_and_usual(fresh, api):
     assert fresh("yes")["trace"] == []
     assert len(api.get("/api/orders").json()) == 1
     assert fresh("track order")["trace"][-1]["name"] == "track_order"
+    personal = fresh("Recommend for me")
+    assert personal["choices"][0]["badge"] == "Ordered before"
+    assert personal["choices"][0]["dish_id"] == "D0001"
+    assert "order" not in personal and not api.get("/api/cart").json()["lines"]
     usual = fresh("order my usual")
     assert usual["review"]["cart"]["total"] == 686
     assert "order" not in usual
@@ -250,7 +341,12 @@ def test_existing_cart_mild_then_order_it(fresh, api):
     assert updated["lines"][0]["dish_id"] == mild["choices"][0]["dish_id"]
     assert updated["constraints"]["max_total"] == 300 and updated["eta_minutes"] <= 30
     assert fresh("order it")["review"]["cart"]["version"] == updated["version"]
-    assert api.get("/api/orders").json() == before
+    # The simulator may advance a previous order while the cart is edited.
+    after = api.get("/api/orders").json()
+    assert [o["status"] == "CANCELLED" for o in before] == [
+        o["status"] == "CANCELLED" for o in after
+    ]
+    assert [o | {"status": None} for o in before] == [o | {"status": None} for o in after]
 
 
 def test_references_are_not_confirmation(fresh, api):
@@ -331,6 +427,19 @@ def test_genie_requires_browser(api, auth):
         ).status_code
         == 401
     )
+
+
+def test_meal_slots():
+    from backend.genie.planner import meal_slot
+
+    assert [meal_slot(h)[0] for h in (4, 5, 11, 16, 19, 23)] == [
+        "Late-night",
+        "Breakfast",
+        "Lunch",
+        "Snack",
+        "Dinner",
+        "Late-night",
+    ]
 
 
 def test_literals():

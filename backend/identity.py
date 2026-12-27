@@ -126,6 +126,7 @@ def save_profile(db, user, profile):
     )
     db.execute("UPDATE carts SET version=version+1 WHERE user_id=%s", (user,))
     db.execute("DELETE FROM order_previews WHERE user_id=%s", (user,))
+    db.execute("DELETE FROM group_invites WHERE user_id=%s", (user,))
 
 
 def profile_for(db, user, *, lock=False, required=True):

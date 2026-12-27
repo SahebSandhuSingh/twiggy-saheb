@@ -126,6 +126,8 @@ def require_allowed(cart, actor):
 
 
 def persist(db, state):
+    if not state.counts:
+        db.execute("DELETE FROM group_invites WHERE user_id=%s", (state.user,))
     db.execute("DELETE FROM order_previews WHERE user_id=%s", (state.user,))
     db.execute("DELETE FROM cart_lines WHERE user_id=%s", (state.user,))
     if state.counts:
@@ -204,6 +206,12 @@ def change_cart(db, actor, cmd, *, locked=None, extra=None):
     # A profile change can invalidate several lines. Allow removal to recover the cart.
     if not isinstance(cmd, (Remove, Clear)):
         require_allowed(updated, actor)
+    if (
+        current["restaurant"]
+        and updated["restaurant"]
+        and current["restaurant"] != updated["restaurant"]
+    ):
+        db.execute("DELETE FROM group_invites WHERE user_id=%s", (state.user,))
     persist(db, state)
     return updated
 

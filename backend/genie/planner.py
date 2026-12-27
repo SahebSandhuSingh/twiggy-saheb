@@ -1,10 +1,25 @@
 """Bounded commerce plans. Every displayed item comes from a current MCP result."""
 
 import secrets
+from collections import Counter
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from ..catalogue import permits
 from .client import previews
 from .intent import constraints, restrict
+
+
+def meal_slot(hour):
+    if 5 <= hour < 11:
+        return "Breakfast", ("idli", "upma", "dosa", "poha", "paratha", "vada")
+    if 11 <= hour < 16:
+        return "Lunch", ("thali", "rice", "biryani", "bowl", "pulao", "dal")
+    if 16 <= hour < 19:
+        return "Snack", ("chaat", "puri", "pav", "vada", "bhel", "tikka")
+    if 19 <= hour < 23:
+        return "Dinner", ("paneer", "biryani", "dal", "curry", "noodles", "khichdi")
+    return "Late-night", ("soup", "khichdi", "dosa", "salad", "idli", "bowl")
 
 
 def money(value):
@@ -65,7 +80,8 @@ def describe(item):
 
 
 class Plan:
-    def __init__(self, tools, state):
+    def __init__(self, tools, state, *, hinglish=False):
+        self.hinglish = hinglish
         self.tools = tools
         self.call = tools.call
         self.s = state
@@ -142,6 +158,8 @@ class Plan:
                 "expires_at": data["expires_at"],
             },
         )
+        if self.hinglish:
+            return f"{cart['restaurant']['name']} se total {money(cart['total'])}, lagbhag {cart['eta_minutes']} min mein. Simulated order place karun?"
         return f"Your total is {money(cart['total'])} from {cart['restaurant']['name']}, about {cart['eta_minutes']} min. Place this simulated order?"
 
     async def search(self, f, qty, cart):
@@ -174,6 +192,51 @@ class Plan:
                 count=data["total"],
             )
         return items, data
+
+    async def personal(self, f, cart):
+        """Use history for ranking only. Revalidate every suggestion against today's menu."""
+        items, result = await self.search(f, 1, cart)
+        if not items:
+            return await self.discover(f, 1, cart, True, result)
+        slot, words = meal_slot(datetime.now(ZoneInfo("Asia/Kolkata")).hour)
+        venues = {d["restaurant_id"] for d in items}
+        history = [
+            o
+            for o in (await self.call("list_orders"))["orders"]
+            if o["status"] != "CANCELLED" and o["restaurant"]["restaurant_id"] in venues
+        ]
+        picks = []
+        if history:
+            counts = Counter(o["restaurant"]["restaurant_id"] for o in history)
+            rid = counts.most_common(1)[0][0]
+            recent = next(o for o in history if o["restaurant"]["restaurant_id"] == rid)
+            previous = await self.call("track_order", order_id=recent["order_id"])
+            ids = {d["dish_id"] for d in previous["cart"]["lines"]}
+            menu = await self.call("get_menu", restaurant_id=rid, **menu_filters(f))
+            eligible = [option(menu["restaurant"], d) for d in menu["items"] if d["eligible"]]
+            if eligible:
+                top = next((d for d in eligible if d["dish_id"] in ids), eligible[0])
+                picks.append(
+                    {
+                        **top,
+                        "badge": "Ordered before" if top["dish_id"] in ids else "Familiar place",
+                    }
+                )
+
+        def timely(d):
+            return any(w in d["name"].lower() for w in words)
+
+        ranked = sorted(
+            items, key=lambda d: (not timely(d), d["eta_minutes"], -d["rating"], d["total"])
+        )
+        for d in ranked:
+            if any(p["name"].partition(" (")[0] == d["name"].partition(" (")[0] for p in picks):
+                continue
+            picks.append({**d, "badge": slot + " pick" if timely(d) else "Quick delivery"})
+            if len(picks) == 3:
+                break
+        self.s.update(quantity=1, personal=slot)
+        return self.offer(picks, f, cart, "Choose a dish to review your order.")
 
     async def deals(self, f, qty, cart):
         """Compare separate MCP rankings. A price is a menu price, never a coupon."""
@@ -246,7 +309,12 @@ class Plan:
         if items:
             if suggest:
                 return self.offer(
-                    items, f, cart, "These match your preferences. Which one would you like?"
+                    items,
+                    f,
+                    cart,
+                    "Ye options aapki pasand se match karte hain. Kaunsa chahiye?"
+                    if self.hinglish
+                    else "These match your preferences. Which one would you like?",
                 )
             return await self.choose(items[0], cart, f)
         why = result["explanation"]
@@ -506,7 +574,7 @@ class Plan:
             for key in ("dish", "restaurant", "cuisine", "min_spice", "max_spice")
         ):
             refine = False
-        if intent.action == "deals":
+        if intent.action in {"deals", "personal"}:
             refine = False
         if intent.action == "restrict" and choices and not swap:
             refine = True
@@ -521,6 +589,8 @@ class Plan:
             if key in limits(cart) and f[key] > limits(cart)[key]:
                 return "Your cart has a stricter limit. Please change it in the cart before increasing it here."
         s.update(filters=f, version=cart["version"])
+        if intent.action == "personal":
+            return await self.personal(f, cart)
         if intent.action == "deals":
             return await self.deals(f, intent.quantity or 1, cart)
         if intent.action == "taste":

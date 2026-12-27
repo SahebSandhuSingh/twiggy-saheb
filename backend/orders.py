@@ -1,7 +1,12 @@
+import asyncio
+import json
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+from anyio import to_thread
 from fastapi import APIRouter, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import StreamingResponse
 
 from .db import pool
 from .identity import actor_for
@@ -102,3 +107,44 @@ def cancel(request: Request, order_id: UUID):
     if result["status"] != "CANCELLED":
         raise Problem("TOO_LATE", "This order can no longer be cancelled.")
     return result
+
+
+def live_receipt(request, order_id):
+    # Do not reserve a connection or an order lock while waiting for the next change.
+    with pool.connection() as db:
+        actor = actor_for(db, request)
+        return track_order(db, actor, order_id)
+
+
+async def updates(request, order_id, current):
+    while True:
+        yield "event: receipt\ndata: " + json.dumps(jsonable_encoder(current)) + "\n\n"
+        if current["status"] in ("DELIVERED", "CANCELLED"):
+            return
+        # Cancellation can come from another client between scheduled transitions.
+        tick = 0
+        while True:
+            tick += 1
+            await asyncio.sleep(1)
+            if await request.is_disconnected():
+                return
+            try:
+                following = await to_thread.run_sync(live_receipt, request, order_id)
+            except Problem:
+                yield "event: ended\ndata: {}\n\n"
+                return
+            if following["status"] != current["status"]:
+                current = following
+                break
+            if tick % 10 == 0:
+                yield ": heartbeat\n\n"
+
+
+@router.get("/{order_id}/events")
+def events(request: Request, order_id: UUID):
+    current = live_receipt(request, order_id)
+    return StreamingResponse(
+        updates(request, order_id, current),
+        media_type="text/event-stream",
+        headers={"X-Accel-Buffering": "no"},
+    )

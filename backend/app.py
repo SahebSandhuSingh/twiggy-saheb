@@ -5,9 +5,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.datastructures import Headers, MutableHeaders
 
-from . import cart, catalogue, checkout, identity, orders
+from . import cart, catalogue, checkout, groups, identity, orders
 from .db import pool
-from .genie import chat
+from .genie import chat, safety
 from .genie.model import runtime
 from .mcp_service.server import endpoint
 from .models import Problem
@@ -23,7 +23,7 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Twiggy", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-for module in (identity, catalogue, cart, checkout, orders, chat):
+for module in (identity, catalogue, cart, checkout, orders, groups, chat, safety):
     app.include_router(module.router)
 
 
