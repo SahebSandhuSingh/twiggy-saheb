@@ -80,6 +80,20 @@ def test_discovery(api, auth):
     assert invoke(api, auth, "get_menu", restaurant_id="R013")["matching_count"] == 0
 
 
+def test_search_diagnosis(api, auth):
+    price = invoke(api, auth, "search_restaurants", max_total=1)
+    assert "DIET" in price["excluded"] and price["blocked_by"] == "LIMITS"
+    assert "allergen" not in price["explanation"]
+    allergy = invoke(api, auth, "search_restaurants", dish="peanut chikki")
+    assert allergy["blocked_by"] == "ALLERGEN" and "allergen" in allergy["explanation"]
+    assert (
+        invoke(api, auth, "search_restaurants", dish="masala dosa", diet="jain")["blocked_by"]
+        == "DIET"
+    )
+    assert invoke(api, auth, "search_restaurants", restaurant="R013")["blocked_by"] == "CLOSED"
+    assert invoke(api, auth, "search_restaurants", restaurant="R999")["blocked_by"] == "SEARCH"
+
+
 def test_edit_tools(api, auth):
     invoke(api, auth, "add_to_cart", "INVALID_INPUT", dish_id="D0001", user_id="other")
     invoke(api, auth, "add_to_cart", "POLICY_BLOCK", dish_id="D0010")

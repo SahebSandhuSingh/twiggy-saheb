@@ -18,6 +18,7 @@ import type { Menu, Results } from "../lib/commerce/discovery";
 import { cuisines } from "../lib/commerce/filters";
 import { dishPhoto } from "../lib/commerce/photos";
 import { allergenLabels, allergens, dietLabels, diets, type Profile } from "../lib/profile";
+import { Genie } from "./genie";
 import { useShopping } from "./shopping";
 import "./discovery.css";
 
@@ -493,20 +494,30 @@ export default function Discovery({ profile, name, logo, signOut, failed }: Prop
           <h1>
             What are you <em>craving?</em>
           </h1>
-          <div className="search">
-            <Search />
-            <input
-              type="search"
-              maxLength={96}
-              placeholder="Find food or restaurants"
-              aria-label="Search dishes, restaurants or cuisines"
-              value={selection.q}
-              onChange={(e) => set({ ...selection, q: e.target.value })}
+          <div className="search-rail">
+            <div className="search">
+              <Search />
+              <input
+                type="search"
+                maxLength={96}
+                placeholder="Search food"
+                aria-label="Search dishes, restaurants or cuisines"
+                value={selection.q}
+                onChange={(e) => set({ ...selection, q: e.target.value })}
+              />
+              <button type="button" onClick={() => showFilters(true)}>
+                <SlidersHorizontal size={18} />
+                Filters
+              </button>
+            </div>
+            <Genie
+              name={name}
+              logo={logo}
+              initialQuery={selection.q}
+              profile={profile}
+              cart={shop.cart}
+              refresh={shop.refresh}
             />
-            <button type="button" onClick={() => showFilters(true)}>
-              <SlidersHorizontal size={18} />
-              Filters
-            </button>
           </div>
           <div className="quick">
             <label className="cuisine-select">
@@ -600,6 +611,7 @@ export default function Discovery({ profile, name, logo, signOut, failed }: Prop
           dismiss={() => showFilters(false)}
         />
       )}
+
       {shop.drawer}
       {venue && (
         <MenuSheet

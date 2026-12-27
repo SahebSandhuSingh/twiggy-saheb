@@ -151,12 +151,14 @@ def tighten(rules, extra):
             rules[key] = min(value, rules.get(key, value))
 
 
-def change_cart(db, actor, cmd, *, locked=None):
+def change_cart(db, actor, cmd, *, locked=None, extra=None):
     state = locked or lock_cart(db, actor.user)
     if state.user != actor.user:
         raise Problem("FORBIDDEN", "Cart unavailable.", 403)
     current = snapshot(db, state)["cart"]
     assert_version(current, cmd.version)
+    if extra:
+        tighten(state.rules, extra)
     counts = state.counts
     switch = Problem(
         "SWITCH_REQUIRED", "Confirm switching restaurants before replacing the cart.", 409, current

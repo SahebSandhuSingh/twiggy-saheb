@@ -14,6 +14,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from ..db import ORIGIN, pool
+from ..genie.client import resolve_session
 from ..identity import actor_for
 from ..models import Problem
 from .schemas import Failure
@@ -123,6 +124,9 @@ SECURITY = TransportSecuritySettings(
 
 def authenticate(request):
     with pool.connection() as db:
+        header = request.headers["authorization"]
+        if header.startswith("Bearer tg_genie_"):
+            return resolve_session(db, header.removeprefix("Bearer tg_genie_"))
         return actor_for(db, request)
 
 

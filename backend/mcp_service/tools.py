@@ -13,6 +13,35 @@ from ..identity import profile_for, verify
 from . import schemas as s
 
 
+def explain_search(result, profile, args):
+    if result["total"]:
+        return "No restaurants on this page. Use a smaller offset."
+    diet = min(
+        profile["diet"],
+        args.diet or "nonveg",
+        "veg" if args.veg else "nonveg",
+        key=models.DIETS.index,
+    )
+    label = {
+        "jain": "Jain-friendly",
+        "veg": "vegetarian",
+        "eggetarian": "eggetarian",
+        "nonveg": "available",
+    }[diet]
+    city = profile["city"]
+    spice = f"{args.min_spice}/5 or higher" if args.min_spice else f"{args.max_spice}/5 or lower"
+    if args.min_spice and args.max_spice < 5:
+        spice = f"{args.min_spice}–{args.max_spice} out of 5"
+    return {
+        "SEARCH": f"I couldn't find a matching listing in {city}.",
+        "CLOSED": f"All matching restaurants in {city} are closed.",
+        "DIET": f"None of the matching dishes at open restaurants in {city} are marked {label}.",
+        "ALLERGEN": "Every matching dish that fits your diet at an open restaurant contains an allergen you avoid.",
+        "SPICE": f"No {label} match in {city} meets your food preferences at spice level {spice}.",
+        "LIMITS": "No available dish meets all your search limits.",
+    }[result["blockedBy"]]
+
+
 def browse(db, actor, args):
     profile = profile_for(db, actor.user)
     if (
@@ -33,13 +62,7 @@ def browse(db, actor, args):
     filters = catalogue.read_filters(QueryParams(params))
     result = catalogue.catalogue(db, profile, filters, getattr(args, "restaurant_id", None))
     if isinstance(args, s.Search) and not result["restaurants"]:
-        if result["total"]:
-            result["explanation"] = "No restaurants on this page. Use a smaller offset."
-        else:
-            reasons = ", ".join(sorted(result["excluded"]))
-            result["explanation"] = (
-                f"No dish met every filter. Exclusions include {reasons or 'availability'}. Keep dietary and allergen restrictions."
-            )
+        result["explanation"] = explain_search(result, profile, args)
     return result
 
 
@@ -47,9 +70,8 @@ def view(db, actor, args):
     return cart.snapshot(db, cart.lock_cart(db, actor.user))["cart"]
 
 
-def add(db, actor, args):
-    state = cart.lock_cart(db, actor.user)
-    limits = models.Constraints.model_validate(
+def restrictions(args):
+    return models.Constraints.model_validate(
         {
             k: v
             for k, v in {
@@ -61,6 +83,11 @@ def add(db, actor, args):
             if v is not None
         }
     )
+
+
+def add(db, actor, args):
+    state = cart.lock_cart(db, actor.user)
+    limits = restrictions(args)
     cmd = models.Add(
         action="add",
         version=state.version if args.version is None else args.version,
@@ -80,7 +107,9 @@ def edit(db, actor, args):
         cmd = models.Swap(action="swap", replacementId=args.replacement_id, **fields)
     else:
         cmd = models.Remove(action="remove", **fields)
-    return cart.change_cart(db, actor, cmd)
+    return cart.change_cart(
+        db, actor, cmd, extra=restrictions(args) if isinstance(args, s.Restrictions) else None
+    )
 
 
 def preview(db, actor, args):

@@ -242,6 +242,18 @@ def rank(item, f):
     return primary + (eta, rating, price, item["id"])
 
 
+def search_blocker(failures):
+    """Identify the first filter that leaves no candidates, ignoring unrelated dishes."""
+    if not failures:
+        return "SEARCH"
+    remaining = failures
+    for key in ("CLOSED", "DIET", "ALLERGEN", "SPICE"):
+        remaining = {reasons for reasons in remaining if key not in reasons}
+        if not remaining:
+            return key
+    return "LIMITS"
+
+
 def catalogue(db, profile, f, restaurant_id=None):
     sql, args = "SELECT * FROM restaurants WHERE city=%s", [profile["city"]]
     if restaurant_id is not None:
@@ -255,6 +267,7 @@ def catalogue(db, profile, f, restaurant_id=None):
         dishes[d["restaurant_id"]].append(d)
     at = simulation_time()
     results, excluded = [], Counter()
+    failures = set()
     for venue in venues:
         r = describe(venue, profile, at)
         items = [assess(d, r, profile, f) for d in dishes[r["id"]]]
@@ -271,7 +284,11 @@ def catalogue(db, profile, f, restaurant_id=None):
             if not reasons or (not f["openOnly"] and reasons == ["CLOSED"]):
                 candidates.append(item)
             else:
-                excluded.update(["SEARCH"] if "SEARCH" in reasons else reasons)
+                if "SEARCH" in reasons:
+                    excluded["SEARCH"] += 1
+                else:
+                    excluded.update(reasons)
+                    failures.add(tuple(reasons))
         if candidates:
             results.append(dict(**r, matchingCount=len(candidates), matches=candidates[:3]))
     results.sort(
@@ -291,6 +308,7 @@ def catalogue(db, profile, f, restaurant_id=None):
         "offset": offset,
         "restaurants": results[offset : offset + f["limit"]],
         "excluded": dict(excluded),
+        "blockedBy": None if results else search_blocker(failures),
     }
 
 

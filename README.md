@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-Phase 4 exposes the Twiggy commerce service through authenticated MCP tools. The web app and MCP clients share the Python catalogue, cart, checkout and order simulator. Use fictional delivery details. There are no payments or real deliveries. Genie chat is planned for Phase 5.
+Phase 5 adds **Ask Genie** to restaurant discovery. Genie uses the same authenticated MCP tools, Python catalogue, cart and checkout as other Twiggy clients. Orders are simulated. Use fictional delivery details. There are no payments or real deliveries.
 
 ## Run locally
 
@@ -31,6 +31,43 @@ Open [localhost:3000](http://localhost:3000) and choose **Create an account**. S
 The local setup creates a private PostgreSQL cluster in the ignored `.local/postgres` directory on 127.0.0.1 port 55432. It creates separate `twiggy` and `twiggy_test` databases and an ignored `.env` with randomly generated secrets. Run `npm run db:stop` to stop this cluster. Run `npm run db:local` to restart it. PostgreSQL tools must run as a non-root user.
 
 For existing databases, skip the local cluster script. Copy `.env.example` to `.env`, configure the two database URLs, set the exact browser origin and generate a fresh secret with `openssl rand -hex 32`. Run migrations and the seed with the application database. Keep the test database disposable and separate, with a database name ending in `_test`. Tests apply migrations and remove test accounts.
+
+## Order with Genie
+
+Existing installations need `npm run db:migrate` before restarting. Sign in, complete your preferences and choose **Genie** beside the search bar. On first use, Genie compares eligible dishes by menu price, delivery time and restaurant rating. **Best deals** runs the comparison again. Prices come from the catalogue, which has no coupons or advertised discounts. Select a card or use **Pick for me** to review the first pick. Open **Activity** for earlier requests and their tool calls.
+
+With a vegetarian Bengaluru profile, a ₹500 budget and an empty cart, try these turns.
+
+1. “Show me dosas” shows selectable dishes. Expand the tool trace to see what Genie checked.
+2. “The second one” rechecks the selected dish and previews the order.
+3. “Yes, but make it two” changes the quantity and replaces the approval.
+4. Check the total, acknowledge any budget overage, then type “yes” or use the order button. The delivery tracker refreshes every four seconds until delivery or cancellation. “Track order” checks the simulator through MCP. “Order my usual” reprices the most recent non-cancelled order of up to three different dishes.
+
+**New chat** clears this session’s conversation. It leaves the shared cart and its restrictions in place. If a cart limit needs raising, use the cart controls. For a lower-spice swap, ask “Swap the paneer for something less spicy” and select a verified replacement. English and common Hinglish phrases such as “kuch teekha dikhao” are supported. Unusual phrasing, unlisted ingredients and unfamiliar dish names may need clarification. Allergen checks use the dataset's labels and cannot verify kitchen cross-contact.
+
+### Optional free local model
+
+Genie uses [Qwen3-0.6B-Q8_0](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/tree/23749fefcc72300e3a2ad315e1317431b06b590a) with [llama.cpp b13729](https://github.com/ggml-org/llama.cpp/releases/tag/b13729) when installed. On an Apple Silicon Mac, run `npm run genie:setup` from the repository before starting the server. It downloads about 627 MiB once, verifies pinned SHA-256 digests and keeps both files under ignored `.local/`. No hosted model, API key or paid quota is used. Restart the app after installing. Set `GENIE_MODEL=off` to skip inference. The default test environment skips local inference unless `GENIE_MODEL=on` is set.
+
+The language model sees the latest user message via a private local socket. It can propose a structured intent, dish and taste. Deterministic parsing extracts explicit limits and controls approvals. Inferred food preferences can produce suggestions that require a selection. Missing weights, unsupported systems, a failed request or a six-second model timeout fall back to rules. Expand the trace to see which turns used local Qwen. Replies are composed from verified tool results and streamed in short chunks.
+
+### How a turn works
+
+- [Chat](backend/genie/chat.py) accepts a signed-in session. `GET /api/genie` restores the current thread. `POST /api/genie` accepts `message`, `revision`, optional `review_ref` and `acknowledge_budget`. It streams `working`, `tool`, `scene`, `text` and `done` events. The skippable browsing animation uses display fields from MCP results and respects reduced motion. No raw MCP arguments or confirmation IDs are sent in the trace.
+- PostgreSQL stores up to 16 exchanges per web session, active constraints, references, choices and the current review. A locked revision claim prevents stale or simultaneous submissions. A disconnected turn may finish once. Reopen the chat and inspect order history before retrying a write.
+- The [planner](backend/genie/planner.py) uses the [official SDK client](backend/genie/client.py) over loopback Streamable HTTP, with a 90-second encrypted session ticket, a maximum of nine tool calls per turn and a 35-second deadline. Browser and external MCP identities stay separate. Menu descriptions never enter the model context. A repeat order adds lines sequentially, so interruption can leave a partial cart for review.
+- A literal affirmative reply must accompany the matching displayed reference. The server decrypts the private handle, runs the shared checkout approval checks and invokes `place_order` only after all approvals. Above ₹2,000, the second step gets a new reference. Every preview expires after five minutes. Edits require a fresh review. Cancelling an order or replacing the cart requires a separate affirmative response.
+
+### Intent pilot and chat checks
+
+Run `npm run test:pilot` after installing the model. The [pilot](backend/genie/pilot.py) compares exact action, filters and quantity on the same 12 synthetic inputs. On the development Mac the initial runs scored 8/12 with rules and 10/12 with local assistance. “Kuch teekha dikhao” was misread as an order and “what’s in my basket” as a search. Explicit handling for suggestions and basket queries improved the same development set.
+
+| Router | Exact matches | Model calls | Total model tokens | Warm run | Provider cost |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Rules | 11/12 | 0 | 0 | 0.01 s | ₹0 |
+| Rules + pinned local Qwen | 12/12 | 12 | 2,922 | 4.09 s | ₹0 |
+
+These are tuning examples. They measure intent parsing only. The separate end-to-end evaluation of at least 25 supplied intents is still pending. [Browser journeys](tests/genie.e2e.ts) exercise the live Next.js, FastAPI and MCP routes, including an interrupted stream, stale approvals, injected restaurant descriptions, preference checks, substitutions and high-value orders. After the test database setup and build below, run `GENIE_MODEL=on npm run test:browser -- tests/genie.e2e.ts` for a local-model run. [Backend tests](backend/tests/test_genie.py) also simulate model failure and expired previews.
 
 ## MCP quick start
 
@@ -88,6 +125,8 @@ The [transport](backend/mcp_service/server.py) authenticates every request, reje
 | `list_orders` | `{}` | Up to 20 recent orders |
 
 Examples are independent. For instance D0001 costs ₹343 and exceeds the ₹300 search example. Use the IDs and version returned by the current session. Amounts are INR and ETAs are minutes. Search is read-only. Repeat stricter `diet`, `exclude_allergens`, `max_total` and `max_eta_minutes` on the add to persist them on the cart. The saved diet and allergens always apply. A restaurant switch requires `switch_restaurant: true` and the current version after asking the user.
+
+An empty `search_restaurants` result includes `blocked_by` and `explanation`. The blocker identifies the first step that removes all remaining candidates, checking the requested menu, opening status, diet, allergens, spice and remaining limits in that order. The `excluded` counts can overlap. A nonzero count alone cannot explain why nothing matched. Genie offers milder alternatives within the requested budget and ETA and waits for a selection before changing the cart.
 
 Tool failures set `isError` and return a stable `code`, an `error` message and a `recovery` hint. On `STALE_CART`, read the cart again. On `APPROVAL_REQUIRED`, complete the original preview's browser flow before retrying. An invalid, replaced or expired confirmation requires a new preview and fresh consent. HTTP 401 indicates invalid credentials and HTTP 403 indicates an untrusted origin. Never include a user ID in tool arguments.
 

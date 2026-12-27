@@ -7,20 +7,23 @@ from starlette.datastructures import Headers, MutableHeaders
 
 from . import cart, catalogue, checkout, identity, orders
 from .db import pool
+from .genie import chat
+from .genie.model import runtime
 from .mcp_service.server import endpoint
 from .models import Problem
 
 
 @asynccontextmanager
 async def lifespan(app):
-    with pool:
+    with pool, runtime() as path:
+        app.state.model_path = path
         pool.wait()
         async with endpoint.manager.run():
             yield
 
 
 app = FastAPI(title="Twiggy", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-for module in (identity, catalogue, cart, checkout, orders):
+for module in (identity, catalogue, cart, checkout, orders, chat):
     app.include_router(module.router)
 
 

@@ -679,5 +679,5 @@ export function useShopping() {
       )}
     </Drawer>
   );
-  return { buttons, drawer, add };
+  return { buttons, drawer, add, cart, refresh };
 }

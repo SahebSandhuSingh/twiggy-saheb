@@ -144,11 +144,15 @@ def preview(request: Request, data: Version):
 def approve(request: Request, data: Approval):
     with pool.connection() as db:
         actor = actor_for(db, request)
-        if actor.external and data.decision != "decline":
-            raise Problem("BROWSER_REQUIRED", "Open the approval link to confirm this order.", 403)
-        state = lock_cart(db, actor.user)
-        pending = check(db, actor, state, digest(data.confirmation_id))
-        return decide(db, pending, data.decision, data.acknowledgeBudget)
+        return approve_preview(db, actor, data)
+
+
+def approve_preview(db, actor, data):
+    if actor.external and data.decision != "decline":
+        raise Problem("BROWSER_REQUIRED", "Open the approval link to confirm this order.", 403)
+    state = lock_cart(db, actor.user)
+    pending = check(db, actor, state, digest(data.confirmation_id))
+    return decide(db, pending, data.decision, data.acknowledgeBudget)
 
 
 @router.post("/handoff")

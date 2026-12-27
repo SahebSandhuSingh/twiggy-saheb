@@ -96,11 +96,11 @@ class RemoveItem(Input):
     version: int = Field(ge=0)
 
 
-class SwapItem(RemoveItem):
+class SwapItem(RemoveItem, Restrictions):
     replacement_id: DishID
 
 
-class SetItem(RemoveItem):
+class SetItem(RemoveItem, Restrictions):
     quantity: Quantity
 
 
@@ -170,6 +170,7 @@ class Results(Output):
     offset: int
     restaurants: list[Match]
     excluded: dict[str, int]
+    blocked_by: Literal["SEARCH", "CLOSED", "DIET", "ALLERGEN", "SPICE", "LIMITS"] | None = None
     explanation: str | None = None
 
 
