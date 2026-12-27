@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { expect, test } from "@playwright/test";
 import { Pool } from "pg";
 import { testUrl } from "./env";
@@ -99,7 +100,7 @@ test("Genie uses the same cart, waits for approval and recovers from a dropped s
     await panel.getByRole("button", { name: /Place order/ }).click();
     await expect(panel.getByText(/Simulated order placed/)).toBeVisible({ timeout: 10000 });
     await expect(button("Track order")).toBeVisible();
-    await page.screenshot({ path: info.outputPath("genie-delivery.png") });
+    await page.screenshot({ path: info.outputPath("genie-delivery.png"), animations: "disabled" });
     expect(await orders()).toHaveLength(1);
     expect((await cart()).lines).toHaveLength(0);
     await send("order my usual");
@@ -131,16 +132,25 @@ test("Genie uses the same cart, waits for approval and recovers from a dropped s
     // Continue through the same public HTTP routes with a real browser cookie.
     async function turn(message: string, ack = false) {
       const before = await state();
-      const result = await page.request.post("/api/genie", {
-        headers,
-        data: {
-          revision: before.revision,
-          message,
-          acknowledge_budget: ack,
-          review_ref: before.review?.ref ?? before.pending?.ref ?? "",
-        },
-      });
-      expect(result.ok()).toBeTruthy();
+      const submit = () =>
+        page.request.post("/api/genie", {
+          headers,
+          data: {
+            revision: before.revision,
+            message,
+            acknowledge_budget: ack,
+            review_ref: before.review?.ref ?? before.pending?.ref ?? "",
+          },
+        });
+      // The rules-only path can hit the 30-turn window during this long scripted session.
+      let result = await submit();
+      if (result.status() === 429) {
+        const seconds = Number(result.headers()["retry-after"]);
+        expect(seconds).toBe(10);
+        await delay(seconds * 1000);
+        result = await submit();
+      }
+      expect(result.status()).toBe(200);
       const events = await result.text();
       expect(events).toContain("event: done");
       expect(events).not.toContain("confirmation_id");

@@ -1,12 +1,13 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { Decision } from "../../lib/commerce/contracts";
-import { Complete, call, Review, type ReviewState } from "../review";
+import { Complete, call, RequestError, Review, type ReviewState } from "../review";
 
 export default function Approve() {
   const [key, setKey] = useState("");
   const [state, setState] = useState<ReviewState | { stage: "declined" }>();
   const [error, setError] = useState("");
+  const [login, setLogin] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     const value = window.location.hash.slice(1);
@@ -17,7 +18,10 @@ export default function Approve() {
     setKey(value);
     call<ReviewState>("orders/handoff", { key: value, decision: "view" })
       .then(setState)
-      .catch(() => setError("This link is invalid or expired."));
+      .catch((e) => {
+        if (e instanceof RequestError && e.code === "UNAUTHORIZED") setLogin(true);
+        else setError("This link is invalid, expired or belongs to a different account.");
+      });
   }, []);
   async function decide(decision: Decision, acknowledgeBudget: boolean) {
     setBusy(true);
@@ -33,13 +37,17 @@ export default function Approve() {
   return (
     <section className="handoff shopping">
       <div className="wordmark">twiggy</div>
-      <h1>Review test order</h1>
+      <h1>Review simulated order</h1>
       {error && (
         <p role="alert" className="error">
           {error}
         </p>
       )}
-      {!state ? (
+      {login ? (
+        <a className="cancel" href={`/?returnTo=approve#${encodeURIComponent(key)}`}>
+          Sign in to review this order
+        </a>
+      ) : !state ? (
         !error && "Loading preview…"
       ) : state.stage === "declined" || state.stage === "approved" ? (
         <Complete

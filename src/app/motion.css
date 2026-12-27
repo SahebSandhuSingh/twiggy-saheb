@@ -1,0 +1,158 @@
+/* Shared motion uses transforms and opacity to avoid reflow. */
+:root {
+  --settle: cubic-bezier(0.2, 0.75, 0.24, 1);
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+@keyframes veil {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes settle {
+  from {
+    opacity: 0;
+    translate: 0 20px;
+    scale: 0.985;
+  }
+}
+@keyframes drawer-in {
+  from {
+    translate: 100% 0;
+  }
+}
+@keyframes twinkle {
+  50% {
+    scale: 0.68;
+    rotate: 14deg;
+  }
+}
+@keyframes pop {
+  from {
+    scale: 0.7;
+  }
+  60% {
+    scale: 1.1;
+  }
+}
+@keyframes shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button,
+  .choices label,
+  .cuisine-select,
+  .sort,
+  .search,
+  .g-form,
+  .g-price b,
+  .g-presets button,
+  .ix-grid button {
+    transition:
+      background-color 0.18s,
+      color 0.18s,
+      border-color 0.18s,
+      box-shadow 0.24s,
+      translate 0.25s var(--settle),
+      scale 0.22s var(--settle);
+  }
+  button:enabled:active,
+  .choices label:active {
+    scale: 0.975;
+    transition-duration: 0.08s;
+  }
+  .primary svg,
+  .menu-link svg,
+  .g-price svg,
+  .g-launch svg:where(:last-child),
+  .account-bar :where(a, button) svg {
+    transition:
+      translate 0.25s var(--settle),
+      rotate 0.3s var(--settle);
+  }
+  .formbox form,
+  .join-order,
+  .ix-score,
+  .ix-detail,
+  .drawer-bar h2,
+  .g-delivery,
+  .empty,
+  .protection {
+    animation: appear 0.34s var(--settle) backwards;
+  }
+  .mascot {
+    animation: mascot-in 0.54s var(--settle);
+  }
+  @keyframes mascot-in {
+    from {
+      scale: 0.94;
+      rotate: -3deg;
+    }
+  }
+  .sheet[open] {
+    animation: settle 0.29s var(--settle) backwards;
+  }
+  .drawer[open] {
+    animation: drawer-in 0.33s var(--settle) backwards;
+  }
+  dialog[open]::backdrop {
+    animation: veil 0.23s ease backwards;
+  }
+  dialog[open][inert]::backdrop {
+    animation: veil 0.17s ease-in reverse both;
+  }
+  .stepper span,
+  .bag b,
+  .g-reached svg,
+  .timeline .done svg,
+  .choices input:checked {
+    animation: pop 0.32s var(--settle);
+  }
+  .skeletons i::after,
+  .menu-loader i::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(110deg, transparent 26%, #fff9 50%, transparent 74%);
+    transform: translateX(-100%);
+    animation: shimmer 1.35s ease-in-out infinite;
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :is(
+    .primary,
+    .g-launch,
+    .bag,
+    .add-item,
+    .g-primary,
+    .ix-grid button,
+    .g-choice,
+    .g-presets button
+  ):enabled:hover {
+    translate: 0 -2px;
+  }
+  :is(.primary, .g-launch, .bag, .g-primary):enabled:hover {
+    box-shadow: 0 6px 16px #88320024;
+  }
+  .account-bar :is(a, button):hover svg {
+    rotate: -8deg;
+  }
+  .primary:enabled:hover svg,
+  .g-choice:hover .g-price svg {
+    translate: 3px 0;
+  }
+  .venue:hover .menu-link svg,
+  .g-launch:hover svg:last-child {
+    translate: 2px -2px;
+  }
+  .ix-grid button:hover {
+    scale: 1.04;
+  }
+}

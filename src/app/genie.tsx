@@ -31,6 +31,7 @@ import {
   type Placed,
   type Scene,
 } from "./genie-stage";
+import { dismissPanel, waitForScene } from "./motion";
 import { call, rupees } from "./review";
 import "./genie.css";
 import { Dictate, ReadAloud, Safety } from "./genie-extras";
@@ -394,7 +395,8 @@ function Ready({
 export function Genie({ name, logo, initialQuery, profile, cart, refresh }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const activeTask = useRef(false);
-  const skip = useRef(false);
+  const motion = useRef<AbortController | null>(null);
+  const dismiss = () => dismissPanel(dialog.current, () => dialog.current?.close());
   const [open, setOpen] = useState(false);
   const [thread, setThread] = useState<Thread>();
   const [error, setError] = useState("");
@@ -461,7 +463,11 @@ export function Genie({ name, logo, initialQuery, profile, cart, refresh }: Prop
     if (!base || base.busy || activeTask.current || !message) return;
     activeTask.current = true;
     const active = base.review?.ref ?? base.pending?.ref;
-    skip.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const scenes = new AbortController();
+    motion.current = scenes;
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (media.matches) scenes.abort();
+    media.addEventListener("change", () => scenes.abort(), { signal: scenes.signal });
     setSending(message);
     setSteps([]);
     setError("");
@@ -498,11 +504,9 @@ export function Genie({ name, logo, initialQuery, profile, cart, refresh }: Prop
         if (event === "scene") {
           const frame: Scene = data;
           queue = queue.then(async () => {
-            if (skip.current) return;
+            if (scenes.signal.aborted) return;
             setScene(frame);
-            const until = performance.now() + (frame.kind === "browse" ? 1020 : 680);
-            while (!skip.current && performance.now() < until)
-              await new Promise((resolve) => setTimeout(resolve, 45));
+            await waitForScene(frame.kind === "browse" ? 1020 : 680, scenes.signal);
           });
         }
         if (event === "text") setProgress((old) => old + data.text);
@@ -513,7 +517,7 @@ export function Genie({ name, logo, initialQuery, profile, cart, refresh }: Prop
       await sync;
       setThread(completed);
     } catch {
-      skip.current = true;
+      scenes.abort();
       await queue;
       setThread(undefined);
       await load();
@@ -521,6 +525,8 @@ export function Genie({ name, logo, initialQuery, profile, cart, refresh }: Prop
         "Your session changed or the connection dropped. Check the cart and recent orders before retrying.",
       );
     } finally {
+      scenes.abort();
+      motion.current = null;
       setSending("");
       setStatus("");
       setProgress("");
@@ -568,20 +574,23 @@ export function Genie({ name, logo, initialQuery, profile, cart, refresh }: Prop
         aria-label="Ask Genie"
         title="Let Genie compare menus"
       >
-        <Sparkles size={20} /> Genie <ArrowUpRight size={17} />
+        <Sparkles size={20} />{" "}
+        <span>
+          <span className="ask-label">Ask </span>Genie
+        </span>{" "}
+        <ArrowUpRight size={17} />
       </button>
       <dialog
         className="genie"
         ref={dialog}
         aria-label="Ask Genie"
         onCancel={(event) => {
-          if (activity) {
-            event.preventDefault();
-            setActivity(false);
-          }
+          event.preventDefault();
+          if (activity) setActivity(false);
+          else void dismiss();
         }}
         onClose={() => {
-          skip.current = true;
+          motion.current?.abort();
           setOpen(false);
         }}
       >
@@ -617,7 +626,7 @@ export function Genie({ name, logo, initialQuery, profile, cart, refresh }: Prop
                   type="button"
                   aria-label="Close Genie"
                   title="Back to restaurants"
-                  onClick={() => dialog.current?.close()}
+                  onClick={dismiss}
                 >
                   <X size={21} />
                 </button>
@@ -729,7 +738,7 @@ export function Genie({ name, logo, initialQuery, profile, cart, refresh }: Prop
                       scene={scene}
                       status={status || "Opening Genie"}
                       skip={() => {
-                        skip.current = true;
+                        motion.current?.abort();
                         setScene(undefined);
                       }}
                     />

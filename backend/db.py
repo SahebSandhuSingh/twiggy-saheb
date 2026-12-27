@@ -14,7 +14,8 @@ pool = ConnectionPool(
     os.environ["DATABASE_URL"],
     min_size=1,
     max_size=10,
-    kwargs={"row_factory": dict_row},
+    kwargs={"row_factory": dict_row, "prepare_threshold": None},
+    check=ConnectionPool.check_connection,
     open=False,
 )
 
@@ -57,4 +58,7 @@ def cleanup(db):
     db.execute("DELETE FROM group_invites WHERE expires_at <= now()")
     db.execute("DELETE FROM agent_events WHERE created_at<=now()-interval '30 days'")
     db.execute("DELETE FROM agent_windows WHERE started<=now()-interval '10 seconds'")
+    db.execute("DELETE FROM assistant_grants WHERE expires_at <= now()")
+    db.execute("""DELETE FROM assistant_clients c WHERE created_at < now()-interval '30 days'
+        AND NOT EXISTS (SELECT 1 FROM assistant_grants g WHERE g.client_id=c.id)""")
     return count

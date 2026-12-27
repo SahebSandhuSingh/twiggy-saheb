@@ -328,7 +328,7 @@ body:has(.drawer[open]) {
   height: 16px;
   width: 1px;
 }
-@media (max-width: 800px) {
+@media (max-width: 900px) {
   .explore .account-bar {
     gap: 11px;
   }
@@ -372,7 +372,7 @@ body:has(.drawer[open]) {
     grid-row: 1;
   }
   .explore .sheet li {
-    min-height: 195px;
+    min-height: 175px;
   }
   .sheet li .add-item {
     min-width: 70px;
@@ -398,5 +398,49 @@ body:has(.drawer[open]) {
   }
   .stepper button {
     width: 28px;
+  }
+}
+
+@media (max-width: 370px) {
+  .explore .account-bar {
+    column-gap: 6px;
+  }
+  .explore .shop-tools {
+    gap: 9px;
+  }
+  .bag {
+    padding-inline: 7px;
+    gap: 4px;
+  }
+}
+.bag b {
+  min-width: 21px;
+  line-height: 21px;
+  text-align: center;
+  border-radius: 20px;
+  background: #ffdbac;
+  color: #512708;
+  font-size: 13px;
+  padding: 0 4px;
+}
+.drawer-bar,
+.sheet-head {
+  background: #fffbf4f5;
+  backdrop-filter: blur(14px);
+}
+.drawer-bar button:hover,
+.sheet-head button:hover {
+  background: #ffefde;
+}
+@media (min-width: 520px) {
+  .drawer {
+    border-radius: 26px 0 0 26px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .timeline span {
+    transition:
+      background-color 0.32s,
+      color 0.32s;
   }
 }

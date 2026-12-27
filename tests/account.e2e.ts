@@ -12,7 +12,7 @@ test("register, set preferences, edit, log out and sign back in", async ({ page 
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1 })).toContainText("Welcome back");
     await page.evaluate(() => document.fonts.ready);
-    await page.screenshot({ path: info.outputPath("desktop.png") });
+    await page.screenshot({ animations: "disabled", path: info.outputPath("desktop.png") });
     await page.getByRole("button", { name: "Create an account" }).click();
     await page.getByLabel("Full name").fill("Test Account");
     await page.getByLabel("Email address").fill(email);
@@ -29,11 +29,33 @@ test("register, set preferences, edit, log out and sign back in", async ({ page 
     const first = page.getByRole("button", { name: /View menu/ }).first();
     await expect(first).toBeVisible();
     await page.waitForLoadState("networkidle");
-    await page.screenshot({ path: info.outputPath("discovery.png") });
+    await page.screenshot({ animations: "disabled", path: info.outputPath("discovery.png") });
+    for (const width of [320, 390, 680, 768, 960, 1100]) {
+      await page.setViewportSize({ width, height: 850 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+      if (width === 768 || width === 320)
+        await page.screenshot({
+          animations: "disabled",
+          path: info.outputPath(`discovery-${width}.png`),
+        });
+    }
+    await page.evaluate(() => window.scrollTo(0, 450));
+    await expect(page.getByRole("button", { name: "Open cart" })).toBeInViewport({ ratio: 1 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await first.click();
     await expect(page.getByRole("dialog")).toContainText("Jain friendly");
     await expect(page.getByRole("dialog")).not.toContainText("Listed allergens — Peanut");
-    await page.screenshot({ path: info.outputPath("menu.png") });
+    expect(
+      await page.evaluate(
+        () => document.getAnimations().filter((a) => a.playState === "running").length,
+      ),
+    ).toBe(0);
+    await page.screenshot({ animations: "disabled", path: info.outputPath("menu.png") });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Filters" }).click();
     await page.getByLabel("Total budget").fill("1");
@@ -48,18 +70,26 @@ test("register, set preferences, edit, log out and sign back in", async ({ page 
     await page.reload();
     await expect(first).toBeVisible();
     await page.waitForLoadState("networkidle");
-    await page.screenshot({ path: info.outputPath("discover-mobile.png") });
+    await page.screenshot({ animations: "disabled", path: info.outputPath("discover-mobile.png") });
     await page.getByRole("link", { name: "Preferences" }).click();
     await expect(page.getByLabel("Jain")).toBeChecked();
     await expect(page.getByLabel("Peanut")).toBeChecked();
     await page.getByLabel("Budget per order").fill("340");
     await page.getByRole("button", { name: "Save preferences" }).click();
     await expect(page.getByText(/340 budget/)).toBeVisible();
-    await page.screenshot({ path: info.outputPath("profile.png"), fullPage: true });
+    await page.screenshot({
+      animations: "disabled",
+      path: info.outputPath("profile.png"),
+      fullPage: true,
+    });
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(page.getByRole("heading", { level: 1 })).toContainText("Welcome back");
     expect((await page.request.get("/api/profile")).status()).toBe(401);
-    await page.screenshot({ path: info.outputPath("mobile.png"), fullPage: true });
+    await page.screenshot({
+      animations: "disabled",
+      path: info.outputPath("mobile.png"),
+      fullPage: true,
+    });
     await page.getByLabel("Email address").fill(email);
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();

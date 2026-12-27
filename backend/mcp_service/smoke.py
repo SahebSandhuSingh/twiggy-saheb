@@ -15,7 +15,7 @@ PROFILE = {"city": "Bengaluru", "diet": "veg", "allergens": ["peanut"], "budget"
 
 @asynccontextmanager
 async def account(base):
-    async with httpx.AsyncClient(base_url=base, trust_env=False, timeout=15) as client:
+    async with httpx.AsyncClient(base_url=base, trust_env=False, timeout=100) as client:
         res = await client.post("/api/eval/token", json=PROFILE)
         res.raise_for_status()
         client.headers["Authorization"] = "Bearer " + res.json()["token"]

@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 from time import perf_counter
 from urllib.parse import urlsplit
 
@@ -14,7 +15,7 @@ from pydantic import ValidationError
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from .. import audit
+from .. import audit, oauth
 from ..db import ORIGIN, pool
 from ..genie.client import resolve_session
 from ..identity import actor_for
@@ -129,7 +130,17 @@ async def call_tool(name, arguments):
 
 
 SECURITY = TransportSecuritySettings(
-    allowed_hosts=[urlsplit(ORIGIN).netloc, "127.0.0.1:*", "localhost:*", "[::1]:*"],
+    allowed_hosts=[
+        urlsplit(ORIGIN).netloc,
+        *(
+            [os.environ["RENDER_EXTERNAL_HOSTNAME"]]
+            if os.getenv("RENDER_EXTERNAL_HOSTNAME")
+            else []
+        ),
+        "127.0.0.1:*",
+        "localhost:*",
+        "[::1]:*",
+    ],
     allowed_origins=[ORIGIN],
 )
 
@@ -137,6 +148,8 @@ SECURITY = TransportSecuritySettings(
 def authenticate(request):
     with pool.connection() as db:
         header = request.headers["authorization"]
+        if oauth.ENABLED and header.startswith("Bearer tg_app_"):
+            return oauth.authenticate_mcp(db, header.removeprefix("Bearer "))
         if header.startswith("Bearer tg_genie_"):
             return resolve_session(db, header.removeprefix("Bearer tg_genie_"))
         return actor_for(db, request)
@@ -165,7 +178,14 @@ class MCP:
             return await JSONResponse(
                 {"error": "Valid bearer token required"},
                 401,
-                headers={"WWW-Authenticate": 'Bearer realm="twiggy"'},
+                headers={
+                    "WWW-Authenticate": 'Bearer realm="twiggy"'
+                    + (
+                        f', resource_metadata="{ORIGIN}{oauth.DISCOVERY}/mcp", scope="mcp"'
+                        if oauth.ENABLED
+                        else ""
+                    )
+                },
             )(scope, receive, send)
         if req.method != "POST":
             return await Response(status_code=405, headers={"Allow": "POST"})(scope, receive, send)

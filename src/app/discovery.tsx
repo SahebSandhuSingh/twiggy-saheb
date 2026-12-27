@@ -19,7 +19,9 @@ import type { Menu, Results } from "../lib/commerce/discovery";
 import { cuisines } from "../lib/commerce/filters";
 import { dishPhoto } from "../lib/commerce/photos";
 import { allergenLabels, allergens, dietLabels, diets, type Profile } from "../lib/profile";
+import { Burger } from "./burger";
 import { Genie } from "./genie";
+import { dismissPanel } from "./motion";
 import { useShopping } from "./shopping";
 import "./discovery.css";
 
@@ -78,6 +80,7 @@ function useCatalogue<T>(path: string) {
     };
   }, [path, retry]);
   return {
+    previous: data?.value,
     data: data?.path === path ? data.value : undefined,
     error: data?.path === path ? data.error : undefined,
     retry: () => {
@@ -101,11 +104,20 @@ function Sheet({
     dialog?.showModal();
     return () => dialog?.close();
   }, []);
+  const close = () => dismissPanel(ref.current, dismiss);
   return (
-    <dialog className="sheet" aria-label={title} ref={ref} onCancel={dismiss}>
+    <dialog
+      className="sheet"
+      aria-label={title}
+      ref={ref}
+      onCancel={(e) => {
+        e.preventDefault();
+        void close();
+      }}
+    >
       <div className="sheet-head">
         <h2>{title}</h2>
-        <button type="button" aria-label="Close" onClick={dismiss}>
+        <button type="button" aria-label="Close" onClick={close}>
           <X />
         </button>
       </div>
@@ -294,7 +306,12 @@ function MenuSheet({
           {error} Retry
         </button>
       ) : !data ? (
-        <p role="status">Loading menu…</p>
+        <div className="menu-loader" role="status">
+          <span className="visually-hidden">Loading menu…</span>
+          <i />
+          <i />
+          <i />
+        </div>
       ) : (
         <>
           <div className="protection">
@@ -371,7 +388,8 @@ function RestaurantCard({ venue, open }: { venue: Venue; open: () => void }) {
       onClick={open}
       aria-label={`View menu for ${venue.name}`}
     >
-      <span className="cover" style={{ backgroundImage: `url(${dishPhoto(pick.name)})` }}>
+      <span className="cover">
+        <i style={{ backgroundImage: `url(${dishPhoto(pick.name)})` }} />
         <span>
           <Clock3 size={15} />
           {pick.etaMinutes} min
@@ -444,7 +462,9 @@ export default function Discovery({ profile, name, logo, signOut, failed }: Prop
   const query = new URLSearchParams(
     Object.entries({ ...selection, q: selection.q.trim() }).filter(([, v]) => v !== ""),
   ).toString();
-  const { data, error, retry } = useCatalogue<Results>(`/api/restaurants?${query}`);
+  const { data, previous, error, retry } = useCatalogue<Results>(`/api/restaurants?${query}`);
+  // Keep the layout stable while a new query is pending. Stale cards are inert.
+  const results = data ?? previous;
   const filtered = Object.entries(selection).some(([k, v]) => k !== "sort" && v);
   const excluded = [...profile.allergens, ...selection.exclude.split(",").filter(Boolean)];
   const chip = (key: keyof Selection, value: string, label: string, icon: ReactNode) => {
@@ -501,6 +521,9 @@ export default function Discovery({ profile, name, logo, signOut, failed }: Prop
       </nav>
       <section className="discover-body">
         <div className="intro">
+          <div className="sunshine" aria-hidden="true">
+            <Burger />
+          </div>
           <h1>
             What are you <em>craving?</em>
           </h1>
@@ -515,7 +538,7 @@ export default function Discovery({ profile, name, logo, signOut, failed }: Prop
                 value={selection.q}
                 onChange={(e) => set({ ...selection, q: e.target.value })}
               />
-              <button type="button" onClick={() => showFilters(true)}>
+              <button type="button" aria-label="Filters" onClick={() => showFilters(true)}>
                 <SlidersHorizontal size={18} />
                 Filters
               </button>
@@ -590,21 +613,29 @@ export default function Discovery({ profile, name, logo, signOut, failed }: Prop
               Retry
             </button>
           </div>
-        ) : !data ? (
-          <div className="loading" role="status">
-            Finding restaurants…
+        ) : !results || (!data && !results.total) ? (
+          <div className="grid skeletons" role="status">
+            <span className="visually-hidden">Finding restaurants…</span>
+            <i />
+            <i />
+            <i />
           </div>
-        ) : data.total === 0 ? (
-          <Empty results={data} reset={() => set(initial)} />
+        ) : results.total === 0 ? (
+          <Empty results={results} reset={() => set(initial)} />
         ) : (
           <>
-            <div className="grid">
-              {data.restaurants.map((r) => (
+            {!data && (
+              <span role="status" className="visually-hidden">
+                Updating results…
+              </span>
+            )}
+            <div className="grid" inert={!data} aria-busy={!data}>
+              {results.restaurants.map((r) => (
                 <RestaurantCard key={r.id} venue={r} open={() => showVenue(r)} />
               ))}
             </div>
             <p className="hint end">
-              {data.total} restaurants · Photos are illustrative. Delivery times use{" "}
+              {results.total} restaurants · Photos are illustrative. Delivery times use{" "}
               {profile.point ? "your saved coordinates" : "your city centre"}.
             </p>
           </>

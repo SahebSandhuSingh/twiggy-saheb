@@ -15,6 +15,7 @@ if (
     raise RuntimeError("Set TEST_DATABASE_URL to a separate database ending in _test")
 os.environ["DATABASE_URL"] = url
 os.environ["TWIGGY_AVAILABILITY"] = "snapshot"
+os.environ["TWIGGY_OAUTH"] = "on"
 
 
 @pytest.fixture(scope="session")

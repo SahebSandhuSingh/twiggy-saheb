@@ -42,7 +42,7 @@ body:has(.genie[open]) {
   overscroll-behavior: contain;
 }
 .genie[open] {
-  animation: g-show 0.25s ease both;
+  animation: settle 0.31s var(--settle) backwards;
 }
 .genie::backdrop {
   background: var(--paper);
@@ -172,10 +172,10 @@ body:has(.genie[open]) {
     linear-gradient(90deg, transparent, black 10% 90%, transparent),
     linear-gradient(transparent, black 10% 89%, transparent);
   mask-composite: intersect;
-  animation: g-arrive 0.55s ease-out both;
+  transition: rotate 0.4s var(--settle);
 }
 .g-running .g-illustration {
-  animation: g-bounce 0.7s ease-in-out infinite alternate;
+  rotate: -2deg;
 }
 .g-glints {
   color: #ffda58;
@@ -184,7 +184,7 @@ body:has(.genie[open]) {
   right: 29%;
   font-size: 48px;
   line-height: 1;
-  animation: g-star 3s infinite;
+  animation: g-star 3s ease-in-out infinite;
   z-index: -1;
 }
 .g-glints span {
@@ -380,6 +380,7 @@ body:has(.genie[open]) {
   box-shadow: 0 4px 12px #44210006;
   animation: g-rise 0.42s cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--i) * 90ms) both;
   transition:
+    translate 0.28s var(--settle),
     box-shadow 0.25s,
     border-color 0.25s;
 }
@@ -760,6 +761,7 @@ body:has(.genie[open]) {
 .g-sweep {
   position: absolute;
   width: 32%;
+  left: 0;
   height: 100%;
   top: 0;
   background: linear-gradient(90deg, transparent, #ffd38e63);
@@ -812,7 +814,9 @@ body:has(.genie[open]) {
   animation: g-arrive 0.45s ease both;
 }
 .g-delivery {
-  background: #f9efdc;
+  margin-bottom: 16px;
+  background: radial-gradient(ellipse at 94% 0%, #ffe3b6, transparent 63%), #fff2df;
+  border: 1px solid #f0d8b9;
   border-radius: 26px;
   padding: 28px;
 }
@@ -823,24 +827,37 @@ body:has(.genie[open]) {
 .g-route {
   display: flex;
   position: relative;
-  margin: 75px 0 26px;
+  margin: 25px 0 26px;
+  padding-top: 50px;
+  overflow: clip;
 }
 .g-road {
   position: absolute;
   height: 4px;
-  background: #dfc9ac;
+  background: #e6caa2;
   left: 10%;
   right: 10%;
-  top: 14px;
+  top: 64px;
+}
+.g-progress {
+  position: absolute;
+  inset: 0;
+  transform-origin: left;
+  background: #1f704d;
+}
+.g-progress,
+.g-rider {
+  transition: transform 1.05s var(--settle);
 }
 .g-rider {
+  width: 100%;
+  pointer-events: none;
   color: var(--orange);
   position: absolute;
   bottom: 27px;
-  transform: translateX(-50%);
-  transition: left 1.3s ease;
 }
 .g-rider svg {
+  translate: -50% 0;
   animation: g-ride 0.7s infinite alternate;
 }
 .g-route > span {
@@ -863,6 +880,26 @@ body:has(.genie[open]) {
 .g-reached i {
   background: #1f704d;
   color: white;
+}
+.g-route .g-current i {
+  box-shadow: 0 0 0 5px #2473491f;
+}
+.g-route .g-current {
+  font-weight: 750;
+  color: #1a6740;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .g-route .g-current i {
+    animation: arrived 0.75s var(--settle) 0.35s;
+  }
+  @keyframes arrived {
+    from {
+      box-shadow: 0 0 0 2px #24734955;
+    }
+    to {
+      box-shadow: 0 0 0 12px #24734900;
+    }
+  }
 }
 .g-delivery-info {
   border-radius: 16px;
@@ -909,10 +946,10 @@ body:has(.genie[open]) {
 }
 @keyframes g-scan {
   from {
-    left: -34%;
+    transform: translateX(-105%);
   }
   to {
-    left: 98%;
+    transform: translateX(310%);
   }
 }
 @keyframes g-ripple {
@@ -923,14 +960,6 @@ body:has(.genie[open]) {
   100% {
     transform: scale(3);
     opacity: 0;
-  }
-}
-@keyframes g-show {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
   }
 }
 @keyframes g-arrive {
@@ -1338,6 +1367,8 @@ body:has(.genie[open]) {
 @media (prefers-reduced-motion: reduce) {
   .genie[open],
   .genie[open] *,
+  .genie[open] .g-choice .g-photo,
+  .genie[open] [data-action="bag"] .g-belt,
   .search-rail .g-launch svg:where(:first-child) {
     animation: none;
     transition: none;

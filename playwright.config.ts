@@ -8,9 +8,23 @@ export default defineConfig({
   workers: 1,
   outputDir: ".local/reports",
   use: { baseURL, channel: "chrome" },
-  webServer: {
-    command: "npm run start -- --hostname 127.0.0.1 --port 3157",
-    url: baseURL,
-    env: { TWIGGY_API_PORT: "8157", DATABASE_URL: testUrl, BETTER_AUTH_URL: baseURL },
-  },
+  webServer: [
+    {
+      command: ".local/py/bin/python -m backend.serve",
+      url: "http://127.0.0.1:8157/api/health",
+      env: {
+        PORT: "8157",
+        RENDER: "",
+        DATABASE_URL: testUrl,
+        BETTER_AUTH_URL: baseURL,
+        TWIGGY_OAUTH: "on",
+        TWIGGY_AVAILABILITY: "snapshot",
+      },
+    },
+    {
+      command: "node_modules/.bin/next start --hostname 127.0.0.1 --port 3157",
+      url: baseURL,
+      env: { TWIGGY_API_ORIGIN: "http://127.0.0.1:8157", VERCEL: "" },
+    },
+  ],
 });

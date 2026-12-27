@@ -23,7 +23,12 @@ import {
 } from "../lib/profile";
 import Discovery from "./discovery";
 
-type Viewer = { name: string; email: string; profile: Profile | null };
+type Viewer = {
+  name: string;
+  email: string;
+  profile: Profile | null;
+  connectionsEnabled: boolean;
+};
 
 async function submit(path: string, body: unknown, method = "POST") {
   const result = await fetch(path, {
@@ -62,6 +67,14 @@ function Wordmark() {
     </div>
   );
 }
+function afterSignIn() {
+  // Only resume fixed Twiggy pages. Keep approval handles out of query strings and server logs.
+  const page = new URLSearchParams(window.location.search).get("returnTo");
+  window.location.replace(
+    page === "connect" || page === "approve" ? `/${page}${window.location.hash}` : "/",
+  );
+}
+
 function Login() {
   const [register, setRegister] = useState(false);
   const [visible, setVisible] = useState(false);
@@ -81,7 +94,7 @@ function Login() {
         register ? "/api/auth/sign-up/email" : "/api/auth/sign-in/email",
         register ? { ...info, name } : info,
       );
-      window.location.replace("/");
+      afterSignIn();
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);
@@ -220,7 +233,7 @@ function Preferences({ viewer }: { viewer: Viewer }) {
         },
         "PUT",
       );
-      window.location.replace("/");
+      afterSignIn();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -344,6 +357,11 @@ function Preferences({ viewer }: { viewer: Viewer }) {
           {busy ? "Saving…" : "Save preferences"}
           <ArrowRight size={20} />
         </button>
+        {saved && viewer.connectionsEnabled && (
+          <a className="cancel" href="/connect">
+            Connected apps
+          </a>
+        )}
         {saved && (
           <a className="cancel" href="/">
             Back to discovery

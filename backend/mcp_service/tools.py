@@ -116,6 +116,10 @@ def preview(db, actor, args):
     result = checkout.preview_order(db, actor, args.version)
     data = result["cart"]
     steps = ["Show the exact preview and wait for explicit consent."]
+    if actor.linked:
+        steps.append(
+            "Open the private link while signed in to the same Twiggy account and approve the exact order."
+        )
     if data["overBudget"]:
         steps.append("Acknowledge the budget overage on the approval page.")
     if data["highValue"]:

@@ -32,14 +32,14 @@ test("menu to cart, swap, approve exact total, track and cancel on mobile", asyn
     await button("View menu for Chaat Hub 1").click();
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(button("Add Mysore Masala Dosa to cart").first()).toBeVisible();
-    await page.screenshot({ path: info.outputPath("menu-mobile.png") });
+    await page.screenshot({ animations: "disabled", path: info.outputPath("menu-mobile.png") });
     await page
       .getByRole("button", { name: "Add Mysore Masala Dosa to cart", exact: true })
       .first()
       .click();
     await expect(button("Review order")).toBeVisible();
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.screenshot({ path: info.outputPath("cart.png") });
+    await page.screenshot({ animations: "disabled", path: info.outputPath("cart.png") });
     await button("Increase Mysore Masala Dosa").click();
     await expect(page.getByRole("dialog")).toContainText("₹686");
     await button("Review order").click();
@@ -55,12 +55,12 @@ test("menu to cart, swap, approve exact total, track and cancel on mobile", asyn
     await expect(page.getByRole("dialog")).toContainText("Idli Sambar");
     await button("Review order").click();
     await expect(page.getByRole("dialog")).toContainText("Preview expires");
-    await page.screenshot({ path: info.outputPath("review.png") });
+    await page.screenshot({ animations: "disabled", path: info.outputPath("review.png") });
     expect(await (await page.request.get("/api/orders")).json()).toEqual([]);
     await page.getByRole("button", { name: /Place order/ }).click();
     await expect(page.getByRole("dialog")).toContainText("Order placed");
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.screenshot({ path: info.outputPath("tracking.png") });
+    await page.screenshot({ animations: "disabled", path: info.outputPath("tracking.png") });
     await button("Cancel order").click();
     await button("Confirm cancellation").click();
     await expect(page.getByRole("dialog")).toContainText("Cancelled");
@@ -71,9 +71,10 @@ test("menu to cart, swap, approve exact total, track and cancel on mobile", asyn
     await button("Open cart").click();
     await expect(page.getByRole("dialog")).toContainText("Your cart is empty");
     await button("Close panel").click();
-    for (const width of [320, 390, 681, 801]) {
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    for (const width of [320, 390, 681, 801, 901, 1024]) {
       await page.setViewportSize({ width, height: 844 });
-      await expect(button("Sign out")).toBeInViewport({ ratio: 1 });
+      await expect(button("Sign out"), `Sign out at ${width}px`).toBeInViewport({ ratio: 1 });
       const size = await page.evaluate(() => document.documentElement.scrollWidth);
       expect(size).toBeLessThanOrEqual(width);
     }
@@ -109,7 +110,7 @@ test("external high-value order requires an approval link and two distinct steps
   expect((await post("orders/place", { confirmation_id })).status()).toBe(409);
   await expect(page.getByRole("button", { name: /Approve ·/ })).toBeDisabled();
   await page.getByRole("checkbox", { name: /I confirm the full total/ }).check();
-  await page.screenshot({ path: info.outputPath("high.png") });
+  await page.screenshot({ animations: "disabled", path: info.outputPath("high.png") });
   await page.getByRole("button", { name: /Approve ·/ }).click();
   await expect(page.getByText("Approved for placement")).toBeVisible();
   const placed = await post("orders/place", { confirmation_id });

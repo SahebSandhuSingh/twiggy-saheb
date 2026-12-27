@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: twiggy-commerce
+    runtime: python
+    plan: free
+    autoDeployTrigger: checksPass
+    buildCommand: python -m pip install -r backend/requirements.txt
+    startCommand: python -m backend.serve
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.14"
+      - key: DATABASE_URL
+        sync: false
+      - key: BETTER_AUTH_URL
+        sync: false
+      - key: BETTER_AUTH_SECRET
+        generateValue: true
+      - key: TWIGGY_AVAILABILITY
+        value: snapshot
+      - key: TWIGGY_OAUTH
+        value: "on"
+      - key: GENIE_MODEL
+        value: "off"

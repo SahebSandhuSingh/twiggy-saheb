@@ -27,6 +27,10 @@ class Actor:
     external: bool
     cap: int | None = None
 
+    @property
+    def linked(self):
+        return self.external and self.credential.startswith("oauth:")
+
 
 def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
@@ -97,6 +101,14 @@ def authenticate(db, request):
 
 
 def verify(db, actor):
+    if actor.linked:
+        if not db.execute(
+            """SELECT 1 FROM assistant_grants WHERE access_digest=%s AND user_id=%s
+            AND resource=%s AND access_until>clock_timestamp() FOR SHARE""",
+            (actor.credential[6:], actor.user, ORIGIN + "/mcp"),
+        ).fetchone():
+            raise unauthorized()
+        return
     query = (
         """SELECT 1 FROM eval_credentials WHERE digest=%s AND user_id=%s
                 AND revoked_at IS NULL AND expires_at>clock_timestamp() FOR SHARE"""
@@ -245,6 +257,7 @@ def get_session(request: Request):
         return {
             "user": {"id": row["user_id"], "name": row["name"], "email": row["email"]},
             "session": {"expiresAt": row["expires_at"]},
+            "connectionsEnabled": os.getenv("TWIGGY_OAUTH") == "on",
             "profile": public_profile(db, row["user_id"]),
         }
 

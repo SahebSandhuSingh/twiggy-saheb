@@ -8,9 +8,10 @@ test("external Python MCP client reconnects and uses two isolated accounts", asy
   test.setTimeout(60000);
   const { stdout } = await promisify(execFile)(
     ".local/py/bin/python",
-    ["-m", "backend.mcp_service.smoke", "--base", String(baseURL), "--idle", "1"],
+    ["-m", "backend.deploy_check", "--base", String(baseURL), "--idle", "1"],
     { timeout: 55000 },
   );
+  expect(stdout).toContain("MCP authentication and OAuth discovery passed");
   expect(stdout).toContain("MCP journey passed");
 });
 

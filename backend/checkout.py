@@ -42,7 +42,7 @@ def preview_order(db, actor, version):
     )
     key = (
         secrets.token_urlsafe(32)
-        if actor.external and (cart["highValue"] or cart["overBudget"])
+        if actor.external and (actor.linked or cart["highValue"] or cart["overBudget"])
         else None
     )
     db.execute("DELETE FROM order_previews WHERE user_id=%s", (actor.user,))
@@ -127,7 +127,7 @@ def place_order(db, actor, confirmation_id):
         return receipt(db, existing)
     pending = check(db, actor, state, hashed)
     cart = pending["snapshot"]["cart"]
-    if (not actor.external or cart["highValue"] or cart["overBudget"]) and stage(
+    if (not actor.external or actor.linked or cart["highValue"] or cart["overBudget"]) and stage(
         pending
     ) != "approved":
         raise Problem(
@@ -171,7 +171,7 @@ def approve_preview(db, actor, data):
 
 @router.post("/handoff")
 def handoff(request: Request, data: Handoff):
-    # This single-preview capability only exists for disposable evaluation accounts.
+    # For account-linked assistants, the handoff alone cannot authorize a purchase.
     check_origin(request)
     with pool.connection() as db:
         row = db.execute(
@@ -180,6 +180,10 @@ def handoff(request: Request, data: Handoff):
         if not row:
             raise invalid()
         actor = Actor(row["user_id"], row["credential"], True)
+        if actor.linked and (
+            "authorization" in request.headers or actor_for(db, request).user != actor.user
+        ):
+            raise invalid()
         pending = check(db, actor, lock_cart(db, actor.user), row["digest"])
         return decide(db, pending, data.decision, data.acknowledgeBudget)
 

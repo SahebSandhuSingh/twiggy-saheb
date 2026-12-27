@@ -2,6 +2,18 @@
 
 Open **Genie** beside restaurant search to compare meals, dictate requests or start a group order. Genie uses the same authenticated MCP tools, Python catalogue, cart and checkout as other Twiggy clients. Orders are simulated. Use fictional delivery details. There are no payments or real deliveries.
 
+## Deploy and verify
+
+Follow [the deployment guide](DEPLOYMENT.md) for Vercel, Render and Neon. Read [the architecture](ARCHITECTURE.md) for the trust boundaries, confirmation protocol and design decisions. The cloud preset uses the rules engine and the same MCP tools as local Genie. The optional Qwen model runs locally. The hosted services need no model API key.
+
+After deployment run `npm run verify:deploy -- --base https://YOUR-PROJECT.vercel.app` from a configured checkout. It tests the website, health, OAuth discovery, authentication and the two-user MCP journey without needing cloud database credentials.
+
+### Walkthrough
+
+1. Create a Bengaluru vegetarian profile with peanut excluded. Ask Genie for something spicy under ₹300 in 30 minutes. Show the filters, tool calls and cart. Try “make it two” and explain why a hard limit can block the edit.
+2. Show the exact preview and change the cart before approving. A stale confirmation cannot buy the revised cart. Review again, explicitly approve, then follow the simulated delivery and inspect the account's security log.
+3. Open **Insights → Evaluations** and examine [case 34](#reproduce-the-benchmark). Show how Genie explains the missing dish and price constraint. Finish with the [MCP client test](#mcp-quick-start).
+
 ## Run locally
 
 Use Python 3.12, Node.js 22.18+ (24 recommended), npm, OpenSSL, Bash and PostgreSQL 16 with the server and client tools on your PATH. No cloud account or API key is needed.
@@ -118,7 +130,7 @@ The [runner](backend/evaluation/__main__.py) submits all 40 original [intents](d
 | Local run | Task success | Cases with violations | Mean tool calls | Mean latency | Provider cost |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Local Qwen + rules | 39/40 (97.5%) | 0 | 4.575 | 782.2 ms | ₹0 |
-| Rules only | 39/40 (97.5%) | 0 | 4.575 | 426.0 ms | ₹0 |
+| Rules only | 39/40 (97.5%) | 0 | 4.575 | 417.7 ms | ₹0 |
 
 Averages are per scenario across all turns. Wall time includes streamed responses and excludes setup, inspection requests and browser or external network latency. The saved run made 183 tool calls in 67 turns. Qwen handled 36 turns with 8,841 reported tokens and rules handled 31. Cost excludes local compute. Timing varies by machine. The dashboard reports actual model usage, including fallback to rules.
 
@@ -133,6 +145,10 @@ Averages are per scenario across all turns. Wall time includes streamed response
 Start Twiggy, then run `npm run test:mcp` in another terminal. The [official Python SDK client](backend/mcp_service/smoke.py) obtains two temporary tokens, searches for a vegetarian meal within ₹300 and 30 minutes, inspects the menu, adds food and reconnects. It checks each user's cart, previews and places a simulated order, retries placement, tracks the order, cancels a separate order and revokes both credentials. Its console report omits secrets and order details. No model or provider key is involved.
 
 To run the same check against an authorised deployment, use `npm run test:mcp -- --base https://YOUR-HOST --idle 60`. The base URL should have no path. Set `BETTER_AUTH_URL` to the exact public HTTPS origin, use persistent PostgreSQL and forward the Authorization, Origin, Accept and MCP headers to FastAPI without redirects. This repository's local setup binds the Python process to loopback. A hosted assistant needs a reachable HTTPS endpoint.
+
+### Connect a signed-in account
+
+The hosted preset enables OAuth at the public frontend origin. For a local development session run `TWIGGY_OAUTH=on npm run dev` after migrating. Open [Connected apps](http://localhost:3000/connect) to list or disconnect linked assistants. A real remote provider needs public HTTPS and support for dynamic client registration. See [the connection steps](DEPLOYMENT.md#6-connect-an-assistant-to-an-existing-twiggy-account). Local tests simulate provider redirects. Account-linked assistants need explicit signed-in browser approval on every order. Evaluation clients can use the bearer flow below independently of OAuth.
 
 ### Evaluation credentials
 
@@ -151,7 +167,7 @@ Each request creates a fresh account, even with identical input. The opaque toke
 
 ### Connect an MCP client
 
-Use **Streamable HTTP** at `http://localhost:3000/mcp` with `Authorization: Bearer <token>` on every request. The direct local API endpoint is `http://127.0.0.1:8000/mcp`. Send the token from the preceding example in the header only. Browser sign-in cookies do not grant MCP access. Each credential belongs to a disposable user, separate from the account you sign into through the web app.
+Use **Streamable HTTP** at `http://localhost:3000/mcp` with `Authorization: Bearer <token>` on every request. The direct local API endpoint is `http://127.0.0.1:8000/mcp`. Send the token from the preceding example in the header only. Browser sign-in cookies do not grant MCP access. Each evaluation credential belongs to a disposable user, separate from a signed-in web account.
 
 Local compatibility was verified with the [official Python SDK](https://github.com/modelcontextprotocol/python-sdk) 1.30.0 using protocol 2025-11-25 and [MCP Inspector](https://github.com/modelcontextprotocol/inspector) CLI 2.13.0. Inspector successfully listed tools, opened R001 and read the cart. To repeat the Inspector check with Node 24, use a private temporary config so the token stays out of the command line.
 
@@ -300,7 +316,7 @@ The simulator records PLACED at 0 seconds, ACCEPTED at 10, PREPARING at 35, OUT_
 | POST /api/eval/token | Issues a new disposable user and token. Shared ceiling of 180 requests per minute. |
 | DELETE /api/eval/token | Revokes the presented bearer token |
 
-No profile route accepts a user ID. Browser credentials never carry an evaluation flag supplied by the client. The Python service verifies scrypt passwords and stores keyed digests of new opaque session tokens. Cookies are HttpOnly, SameSite Lax and Secure on HTTPS. Sign-in and registration each allow three attempts per ten-second window across the local service. Revisit trusted proxy configuration and rate limits before public deployment. Email verification and password recovery are outside the current prototype.
+No profile route accepts a user ID. Browser credentials never carry an evaluation flag supplied by the client. The Python service verifies scrypt passwords and stores keyed digests of new opaque session tokens. Cookies are HttpOnly, SameSite Lax and Secure on HTTPS. Sign-in and registration each allow three attempts per ten-second window across the local service. The deployment preset ignores forwarded IP headers and keeps these shared demo limits. Email verification and password recovery are outside the current prototype.
 
 ## Data and tests
 

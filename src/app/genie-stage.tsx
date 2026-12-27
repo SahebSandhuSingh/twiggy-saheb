@@ -245,12 +245,23 @@ export function Delivery({
       {!cancelled && (
         <div className="g-route">
           <div className="g-road">
-            <span className="g-rider" style={{ left: `${index * 25}%` }}>
+            <span
+              className="g-progress"
+              style={{ transform: `scaleX(${index / (stages.length - 1)})` }}
+            />
+            <span
+              className="g-rider"
+              style={{ transform: `translateX(${(index * 100) / (stages.length - 1)}%)` }}
+            >
               <Bike size={29} />
             </span>
           </div>
           {stages.map((stage, i) => (
-            <span className={i <= index ? "g-reached" : ""} key={stage}>
+            <span
+              className={i === index ? "g-reached g-current" : i < index ? "g-reached" : ""}
+              aria-current={i === index ? "step" : undefined}
+              key={stage}
+            >
               <i>{i <= index ? <Check size={15} /> : i + 1}</i>
               {captions[i]}
             </span>

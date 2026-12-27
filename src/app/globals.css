@@ -69,7 +69,9 @@ footer {
   gap: 7px;
 }
 aside {
-  background: #fb4905 url(/biryani.webp) left top / 2000% auto no-repeat;
+  background:
+    repeating-conic-gradient(from -8deg, #ffca5f10 0 10deg, transparent 11deg 21deg),
+    radial-gradient(ellipse at 50% 30%, #ff711c, #fa4606 75%);
   container-type: size;
   border-radius: 30px;
   position: relative;
@@ -86,6 +88,20 @@ aside {
     linear-gradient(90deg, transparent, black 6% 94%, transparent),
     linear-gradient(transparent, black 7% 92%, transparent);
   mask-composite: intersect;
+}
+:where(.panel) h1 span {
+  position: relative;
+}
+.panel h1 span::after {
+  content: "✦";
+  position: absolute;
+  font-size: 0.53em;
+  top: 0;
+  left: 0.55em;
+  color: #ff6619;
+}
+.panel :is(.primary, .input) {
+  box-shadow: 0 3px 8px #87380008;
 }
 .formbox {
   width: min(100%, 420px);
@@ -156,7 +172,7 @@ button:disabled {
 }
 .input:focus-within {
   border-color: var(--orange);
-  box-shadow: 0 0 0 3px #f04a1019;
+  box-shadow: 0 0 0 4px #ff4d0a18;
 }
 .input svg {
   width: 19px;

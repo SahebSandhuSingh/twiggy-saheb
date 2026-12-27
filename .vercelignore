@@ -1,0 +1,12 @@
+.local/
+.env*
+.next/
+node_modules/
+backend/
+drizzle/
+data/
+reports/
+tests/
+playwright.config.ts
+*.log
+*.tsbuildinfo

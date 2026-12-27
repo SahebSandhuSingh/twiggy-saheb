@@ -30,6 +30,7 @@ import { dishPhoto } from "../lib/commerce/photos";
 import { allergenLabels, dietLabels } from "../lib/profile";
 import { GroupInvite } from "./group-invite";
 import { useLiveOrder } from "./live-order";
+import { dismissPanel } from "./motion";
 import {
   call,
   Destination,
@@ -100,6 +101,7 @@ function Drawer({
   useEffect(() => {
     if (title) ref.current?.scrollTo(0, 0);
   }, [title]);
+  const dismiss = () => dismissPanel(ref.current, close);
   return (
     <dialog
       ref={ref}
@@ -107,7 +109,7 @@ function Drawer({
       aria-label={title}
       onCancel={(e) => {
         e.preventDefault();
-        if (!busy) close();
+        if (!busy) void dismiss();
       }}
     >
       <div className="drawer-bar">
@@ -117,7 +119,7 @@ function Drawer({
           </button>
         )}
         <h2>{title}</h2>
-        <button type="button" aria-label="Close panel" onClick={close} disabled={busy}>
+        <button type="button" aria-label="Close panel" onClick={dismiss} disabled={busy}>
           <X />
         </button>
       </div>
@@ -484,6 +486,7 @@ export function useShopping() {
     setError("");
     show(undefined);
   }
+  const count = cart?.lines.reduce((sum, l) => sum + l.quantity, 0) ?? 0;
   const buttons = (
     <div className="shop-tools">
       <button type="button" aria-label="Your orders" title="Your orders" onClick={openHistory}>
@@ -491,7 +494,7 @@ export function useShopping() {
       </button>
       <button type="button" className="bag" aria-label="Open cart" onClick={openCart}>
         <ShoppingBag size={17} />
-        <span>Cart</span> {cart?.lines.reduce((sum, l) => sum + l.quantity, 0) ?? 0}
+        <span>Cart</span> <b key={count}>{count}</b>
       </button>
     </div>
   );

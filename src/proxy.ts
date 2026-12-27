@@ -6,4 +6,16 @@ export function proxy(request: NextRequest) {
   return NextResponse.rewrite(apiOrigin() + pathname + search);
 }
 
-export const config = { matcher: ["/api/:path*", "/mcp"] };
+export const config = {
+  matcher: [
+    "/api/:path*",
+    "/mcp",
+    "/.well-known/oauth-protected-resource",
+    "/.well-known/oauth-protected-resource/mcp",
+    "/.well-known/oauth-authorization-server",
+    "/authorize",
+    "/register",
+    "/token",
+    "/revoke",
+  ],
+};
