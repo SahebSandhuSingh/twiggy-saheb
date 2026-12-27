@@ -36,9 +36,10 @@ ALLERGENS = {"dairy", "egg", "gluten", "peanut", "shellfish", "soy", "tree_nut"}
 
 
 class Problem(Exception):
-    def __init__(self, code, message, status=409, cart=None):
+    def __init__(self, code, message, status=409, cart=None, *, audit_code=None):
         super().__init__(message)
         self.status = status
+        self.audit_code = audit_code or code
         self.body = {"code": code, "error": message}
         if cart is not None:
             self.body["cart"] = cart

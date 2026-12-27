@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Request
 from psycopg.types.json import Jsonb
 
+from . import audit
 from .cart import assert_version, lock_cart, persist, require_allowed, snapshot
 from .db import ORIGIN, pool
 from .identity import Actor, actor_for, check_origin, digest, verify
@@ -28,8 +29,17 @@ def preview_order(db, actor, version):
         assert_version(cart, version)
     if not cart["lines"]:
         raise Problem("EMPTY_CART", "Add a dish before checking out.")
-    require_allowed(cart, actor)
+    require_allowed(data, actor)
     token = secrets.token_urlsafe(32)
+    audit.insert(
+        db,
+        actor.user,
+        "checkout",
+        "preview",
+        "ok",
+        "DOUBLE_APPROVAL" if cart["highValue"] else "PREVIEW_READY",
+        0,
+    )
     key = (
         secrets.token_urlsafe(32)
         if actor.external and (cart["highValue"] or cart["overBudget"])
@@ -67,7 +77,7 @@ def check(db, actor, state, hashed):
             409,
             current["cart"],
         )
-    require_allowed(current["cart"], actor)
+    require_allowed(current, actor)
     return pending
 
 
@@ -81,6 +91,7 @@ def stage(row):
 
 def decide(db, pending, decision, acknowledged):
     if decision == "decline":
+        audit.insert(db, pending["user_id"], "checkout", "decline", "ok", "PREVIEW_CLOSED", 0)
         db.execute("DELETE FROM order_previews WHERE digest=%s", (pending["digest"],))
         return {"stage": "declined"}
     cart = pending["snapshot"]["cart"]
@@ -97,6 +108,7 @@ def decide(db, pending, decision, acknowledged):
         pending = db.execute(
             query + " WHERE digest=%s RETURNING *", (pending["digest"],)
         ).fetchone()
+        audit.insert(db, pending["user_id"], "checkout", decision, "ok", stage(pending).upper(), 0)
     return {"cart": cart, "expiresAt": pending["expires_at"], "stage": stage(pending)}
 
 
@@ -110,6 +122,7 @@ def place_order(db, actor, confirmation_id):
     ).fetchone()
     if existing:
         verify(db, actor)
+        audit.insert(db, actor.user, "checkout", "retry", "ok", "EXISTING_RECEIPT", 0)
         reconcile(db, existing)
         return receipt(db, existing)
     pending = check(db, actor, state, hashed)
@@ -129,6 +142,7 @@ def place_order(db, actor, confirmation_id):
         "INSERT INTO order_events(order_id,status,occurred_at) VALUES (%s,'PLACED',%s)",
         (order["id"], order["created_at"]),
     )
+    audit.insert(db, actor.user, "checkout", "placement", "ok", "ORDER_PLACED", 0)
     state.counts.clear()
     persist(db, state)
     return receipt(db, order)

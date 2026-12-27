@@ -105,6 +105,14 @@ test("voice drafts, personalised picks, group guests, safety and streamed delive
       (await page.request.post(`/api/orders/${order.id}/cancel`, { headers, data: {} })).ok(),
     ).toBeTruthy();
     await expect(page.getByRole("heading", { name: "Order cancelled" })).toBeVisible();
+    await page.goto("/insights#audit");
+    await expect(page.getByRole("heading", { name: /Security log/ })).toBeVisible();
+    await button("Checkout").click();
+    await expect(
+      page.locator(".ix-event").filter({ hasText: "Simulated order placed" }),
+    ).toHaveCount(1);
+    await expect(page.locator(".ix-body")).not.toContainText(email);
+    await page.screenshot({ path: info.outputPath("security.png") });
   } finally {
     await guest.close();
     await pool.query("DELETE FROM users WHERE email=$1", [email]);

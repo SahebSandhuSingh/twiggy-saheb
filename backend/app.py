@@ -1,11 +1,13 @@
 from contextlib import asynccontextmanager
+from time import perf_counter
 
+from anyio import to_thread
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.datastructures import Headers, MutableHeaders
 
-from . import cart, catalogue, checkout, groups, identity, orders
+from . import audit, cart, catalogue, checkout, groups, identity, orders
 from .db import pool
 from .genie import chat, safety
 from .genie.model import runtime
@@ -23,7 +25,7 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Twiggy", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-for module in (identity, catalogue, cart, checkout, orders, groups, chat, safety):
+for module in (audit, identity, catalogue, cart, checkout, orders, groups, chat, safety):
     app.include_router(module.router)
 
 
@@ -32,7 +34,17 @@ app.router.add_route("/mcp", endpoint)
 
 @app.exception_handler(Problem)
 async def conflict(request, error):
-    return JSONResponse(error.body, status_code=error.status)
+    actor = getattr(request.state, "audit_actor", None)
+    action = audit.WRITES.get(request.url.path)
+    if actor and action and request.method == "POST" and error.status != 429:
+        await to_thread.run_sync(
+            audit.record, actor, "web", action, "blocked", error.audit_code, request.state.started
+        )
+    return JSONResponse(
+        error.body,
+        status_code=error.status,
+        headers={"Retry-After": "10"} if error.status == 429 else None,
+    )
 
 
 @app.exception_handler(RequestValidationError)
@@ -63,6 +75,7 @@ class RequestGuard:
 
         if scope["method"] not in ("POST", "PUT"):
             return await self.app(scope, receive, private)
+        scope.setdefault("state", {})["started"] = perf_counter()
         body = bytearray()
         while True:
             message = await receive()

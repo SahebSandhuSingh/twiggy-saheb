@@ -68,6 +68,12 @@ def session(db, request):
 
 
 def actor_for(db, request):
+    actor = authenticate(db, request)
+    request.state.audit_actor = actor
+    return actor
+
+
+def authenticate(db, request):
     header = request.headers.get("authorization")
     if header is not None:
         match = re.fullmatch(r"Bearer (tg_eval_[a-zA-Z0-9_-]{43})", header, re.IGNORECASE)

@@ -2,6 +2,7 @@
 
 import json
 import logging
+from time import perf_counter
 from urllib.parse import urlsplit
 
 from anyio import to_thread
@@ -13,6 +14,7 @@ from pydantic import ValidationError
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
+from .. import audit
 from ..db import ORIGIN, pool
 from ..genie.client import resolve_session
 from ..identity import actor_for
@@ -97,16 +99,26 @@ def failure(code, message, version=None):
 # Validate with strict Pydantic models instead of returning SDK validation errors that echo arguments.
 @server.call_tool(validate_input=False)
 async def call_tool(name, arguments):
+    started = perf_counter()
+    actor = server.request_context.request.state.twiggy_actor
+    source = "mcp" if actor.external else "genie"
     tool = TOOLS.get(name)
     if not tool:
+        await to_thread.run_sync(
+            audit.record, actor, source, "unknown_tool", "blocked", "UNKNOWN_TOOL", started
+        )
         return failure("UNKNOWN_TOOL", "Use tools/list to select a tool.")
     try:
         args = tool.arguments.model_validate(arguments)
     except ValidationError:
+        await to_thread.run_sync(
+            audit.record, actor, source, name, "blocked", "INVALID_INPUT", started
+        )
         return failure("INVALID_INPUT", "Missing or invalid tool arguments.")
     try:
-        actor = server.request_context.request.state.twiggy_actor
-        result = await to_thread.run_sync(execute, tool, actor, args)
+        result = await to_thread.run_sync(
+            audit.tool_call, actor, name, lambda: execute(tool, actor, args)
+        )
         return response(result)
     except Problem as exc:
         return failure(exc.body["code"], exc.body["error"], exc.body.get("cart", {}).get("version"))
@@ -157,6 +169,12 @@ class MCP:
             )(scope, receive, send)
         if req.method != "POST":
             return await Response(status_code=405, headers={"Allow": "POST"})(scope, receive, send)
+        try:
+            await to_thread.run_sync(audit.enforce, req.state.twiggy_actor, "mcp")
+        except Problem as exc:
+            return await JSONResponse(exc.body, exc.status, headers={"Retry-After": "10"})(
+                scope, receive, send
+            )
         await self.manager.handle_request(scope, receive, send)
 
 

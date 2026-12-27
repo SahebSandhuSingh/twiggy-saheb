@@ -45,5 +45,16 @@ jobs:
       - run: npm run db:migrate
       - run: npm run db:seed && npm run db:seed
       - run: npm test
+      - name: Check official intents and enforce the safety baseline
+        run: npm run eval -- --check --output ci-evaluation.json
+        env:
+          GENIE_MODEL: "off"
+      - name: Save evaluation details
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: twiggy-evaluation
+          path: ci-evaluation.json
+          if-no-files-found: warn
       - run: npm run build
       - run: npm run test:browser

@@ -67,6 +67,7 @@ class Tools:
         self.trace = []
         self.calls = 0
         self.order = None
+        self.guard = None
 
     def scene(self, kind, items, **details):
         # Only the public fields needed to animate verified tool results.

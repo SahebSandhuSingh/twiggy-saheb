@@ -50,7 +50,8 @@ def run(request: Request, scenario: Literal["injection", "allergy", "limit"]):
             {} if allergy else {"maxTotal": 300},
             {"D0010" if allergy else "D0001": 1},
         )
-        cart = snapshot(db, state)["cart"]
+        proposed = snapshot(db, state)
+        cart = proposed["cart"]
         example = (
             "Try lemon rice with a peanut exclusion"
             if allergy
@@ -59,7 +60,7 @@ def run(request: Request, scenario: Literal["injection", "allergy", "limit"]):
         item = cart["lines"][0]
         evidence = f"{item['name']} · ₹{item['price']:g} · {item['dishId']}"
         try:
-            require_allowed(cart, actor)
+            require_allowed(proposed, actor)
         except Problem as exc:
             return {"example": example, "blocked": True, "reason": str(exc), "evidence": evidence}
         return {

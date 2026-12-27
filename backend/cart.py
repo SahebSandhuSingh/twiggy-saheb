@@ -57,15 +57,17 @@ def snapshot(db, state):
         restaurant = {"id": venue["id"], "name": venue["name"]}
         travel = delivery(venue, p)[1]
         if p["city"] != venue["city"]:
-            problems.append("The restaurant is outside your delivery city.")
+            problems.append(("CITY_MISMATCH", "The restaurant is outside your delivery city."))
         if not is_open(venue, simulation_time()):
-            problems.append("This restaurant is closed.")
+            problems.append(("CLOSED", "This restaurant is closed."))
         for d in items:
             diet, blocked = conflicts(p, d, rules)
             if diet:
-                problems.append(f"{d['name']} conflicts with your diet.")
+                problems.append(("DIET", f"{d['name']} conflicts with your diet."))
             if blocked:
-                problems.append(f"{d['name']} lists {', '.join(blocked).replace('_', ' ')}.")
+                problems.append(
+                    ("ALLERGEN", f"{d['name']} lists {', '.join(blocked).replace('_', ' ')}.")
+                )
             qty = state.counts[d["id"]]
             cost = d["price_paise"] * qty
             total += cost
@@ -85,9 +87,11 @@ def snapshot(db, state):
             )
     eta = max((line["prepMinutes"] for line in lines), default=0) + travel
     if "maxTotal" in rules and total > rules["maxTotal"] * 100:
-        problems.append(f"The cart total exceeds your ₹{rules['maxTotal']} order limit.")
+        problems.append(
+            ("BUDGET", f"The cart total exceeds your ₹{rules['maxTotal']} order limit.")
+        )
     if "maxEta" in rules and eta > rules["maxEta"]:
-        problems.append(f"Delivery exceeds your {rules['maxEta']} minute limit.")
+        problems.append(("ETA", f"Delivery exceeds your {rules['maxEta']} minute limit."))
     cart = {
         "version": state.version,
         "lines": lines,
@@ -101,10 +105,11 @@ def snapshot(db, state):
         "budget": p["budget_paise"] / 100,
         "overBudget": total > p["budget_paise"],
         "highValue": total > 200000,
-        "problems": list(dict.fromkeys(problems)),
+        "problems": list(dict.fromkeys(message for _, message in problems)),
     }
     return {
         "cart": cart,
+        **({"blockedBy": problems[0][0]} if problems else {}),
         "policy": "checkout-v1",
         "profileRevision": p["updated_at"].isoformat(),
         "point": [p["latitude"], p["longitude"]],
@@ -118,9 +123,10 @@ def assert_version(cart, version):
         raise Problem("STALE_CART", "Your cart changed. Review the latest items.", 409, cart)
 
 
-def require_allowed(cart, actor):
+def require_allowed(data, actor):
+    cart = data["cart"]
     if cart["problems"]:
-        raise Problem("POLICY_BLOCK", " ".join(cart["problems"]))
+        raise Problem("POLICY_BLOCK", " ".join(cart["problems"]), audit_code=data["blockedBy"])
     if actor.cap is not None and cart["total"] > actor.cap:
         raise Problem("CAP_EXCEEDED", "This exceeds the assistant spending limit.", 403)
 
@@ -200,12 +206,13 @@ def change_cart(db, actor, cmd, *, locked=None, extra=None):
     if not counts:
         state.rules.clear()
     state.version += 1
-    updated = snapshot(db, state)["cart"]
+    proposed = snapshot(db, state)
+    updated = proposed["cart"]
     if isinstance(cmd, Swap) and updated["restaurant"] != current["restaurant"]:
         raise switch
     # A profile change can invalidate several lines. Allow removal to recover the cart.
     if not isinstance(cmd, (Remove, Clear)):
-        require_allowed(updated, actor)
+        require_allowed(proposed, actor)
     if (
         current["restaurant"]
         and updated["restaurant"]

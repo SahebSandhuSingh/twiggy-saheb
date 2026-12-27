@@ -55,4 +55,6 @@ def cleanup(db):
     db.execute("DELETE FROM sessions WHERE expires_at <= now()")
     db.execute("DELETE FROM order_previews WHERE expires_at <= now()")
     db.execute("DELETE FROM group_invites WHERE expires_at <= now()")
+    db.execute("DELETE FROM agent_events WHERE created_at<=now()-interval '30 days'")
+    db.execute("DELETE FROM agent_windows WHERE started<=now()-interval '10 seconds'")
     return count

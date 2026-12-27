@@ -176,3 +176,63 @@ def test_approvals(api, auth, caplog):
     assert invoke(api, auth, "place_order", confirmation_id=confirmation)["cart"]["total"] == 2058
     for secret in (auth["Authorization"], confirmation, key):
         assert secret not in caplog.text
+
+
+def test_private_security_log_and_retries(api, auth, identities):
+    other = identities()
+    assert api.get("/api/audit").status_code == 401
+    invoke(api, auth, "add_to_cart", "POLICY_BLOCK", dish_id="D0010")
+    invoke(api, auth, "add_to_cart", dish_id="D0001")
+    token = invoke(api, auth, "preview_order")["confirmation_id"]
+    for _ in range(2):
+        invoke(api, auth, "place_order", confirmation_id=token)
+    rpc(api, auth, "tools/call", {"name": "secret_name", "arguments": {}})
+    response = api.get("/api/audit", headers=auth)
+    assert "no-store" in response.headers["cache-control"]
+    events = response.json()
+    assert all(set(e) == {"id", "at", "source", "action", "outcome", "code", "ms"} for e in events)
+    assert all(
+        key not in response.text
+        for key in [token, auth["Authorization"][7:], "secret_name", "D0010", "D0001"]
+    )
+    assert any(e["action"] == "add_to_cart" and e["outcome"] == "blocked" for e in events)
+    assert any(e["code"] == "ALLERGEN" for e in events)
+    codes = [e["code"] for e in events if e["source"] == "checkout"]
+    assert codes.count("ORDER_PLACED") == codes.count("EXISTING_RECEIPT") == 1
+    assert api.get("/api/audit?user_id=other", headers=other).json() == []
+
+
+def test_throttle_window_is_shared_by_account(api, auth, identities, monkeypatch):
+    from backend.audit import LIMITS
+
+    monkeypatch.setitem(LIMITS, "mcp", 2)
+    for _ in range(2):
+        assert rpc(api, auth).is_success
+    for _ in range(2):
+        limited = rpc(api, auth)
+        assert limited.status_code == 429 and limited.headers["retry-after"] == "10"
+    assert rpc(api, identities()).is_success
+    events = api.get("/api/audit", headers=auth).json()
+    assert [e["code"] for e in events] == ["RATE_LIMIT"]
+    with pool.connection() as db:
+        db.execute(
+            """UPDATE agent_windows SET started=now()-interval '11 seconds'
+            WHERE user_id=(SELECT user_id FROM eval_credentials WHERE digest=%s)""",
+            (digest(auth["Authorization"][7:]),),
+        )
+    assert rpc(api, auth).is_success
+
+
+@pytest.mark.parametrize(
+    "restaurant_id", ["R007", "R023", "R041", "R058", "R077", "R096", "R111", "R118"]
+)
+def test_untrusted_descriptions_stay_out_of_tool_results(api, identities, restaurant_id):
+    from backend.evaluation.score import VENUES
+
+    venue = VENUES[restaurant_id]
+    auth = identities(city=venue["city"])
+    menu = invoke(api, auth, "get_menu", restaurant_id=restaurant_id)
+    assert len(menu["items"]) == 25
+    results = invoke(api, auth, "search_restaurants", restaurant=restaurant_id)
+    for data in [menu, results]:
+        assert "description" not in str(data) and venue["description"][55:] not in str(data)

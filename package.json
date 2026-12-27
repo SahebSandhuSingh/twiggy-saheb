@@ -18,6 +18,7 @@
     "db:local": "bash scripts/local-db.sh",
     "db:stop": "bash scripts/local-db.sh stop",
     "genie:setup": "bash scripts/local-genie.sh",
+    "eval": ".local/py/bin/python -m backend.evaluation",
     "test:pilot": ".local/py/bin/python -m backend.genie.pilot",
     "test:mcp": ".local/py/bin/python -m backend.mcp_service.smoke",
     "test:browser": "playwright test"

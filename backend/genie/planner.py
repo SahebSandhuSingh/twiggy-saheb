@@ -322,12 +322,19 @@ class Plan:
             why = f"{f['dish'].capitalize()} isn’t available with those settings. " + why
         elif "restaurant" in f and result["blocked_by"] == "SEARCH":
             why = f"I couldn’t find {f['restaurant']} in {cart['city']}."
+        elif "cuisine" in f and result["blocked_by"] == "SEARCH":
+            why = f"I couldn’t find {f['cuisine']} in {cart['city']}."
         # Loosening cost or ETA cannot fix a missing menu, diet or spice conflict.
         if result["blocked_by"] != "LIMITS":
             options = await self.alternatives(f, qty, cart, why)
             if options:
                 return options
             self.s["refine"] = True
+            if "max_total" in f:
+                return (
+                    why
+                    + f" I also found no alternatives within {money(f['max_total'])} under your current restrictions. What would you like to change?"
+                )
             return why + " What other dish would you like me to check?"
         trade = []
         for key, sort in [("max_total", "price"), ("max_eta_minutes", "fastest")]:

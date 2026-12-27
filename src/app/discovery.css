@@ -81,6 +81,47 @@
   padding: 10px;
   margin-right: -10px;
 }
+.insights-link,
+.g-reports,
+.g-reports a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.insights-link,
+.g-reports a {
+  text-decoration: none;
+  font-weight: 650;
+  font-size: 14px;
+}
+.g-reports {
+  gap: 12px;
+  margin: 0 0 16px;
+}
+.g-reports a {
+  background: #ffead9;
+  padding: 10px 14px;
+  border-radius: 22px;
+}
+.insights-link:hover,
+.g-reports a:where(:hover) {
+  color: var(--orange);
+}
+@media (max-width: 900px) {
+  .insights-link {
+    font-size: 0;
+    gap: 0;
+  }
+}
+@media (max-width: 680px) {
+  .explore .account-bar .insights-link {
+    grid-row: 2;
+    grid-column: 2 / -1;
+    justify-self: end;
+    gap: 5px;
+    font-size: 13px;
+  }
+}
 .intro {
   text-align: center;
   padding: 52px 0 56px;

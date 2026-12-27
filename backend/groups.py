@@ -62,9 +62,10 @@ def current(request: Request):
 def invite(request: Request, data: Invite):
     with pool.connection() as db:
         actor = host(db, request)
-        cart = snapshot(db, lock_cart(db, actor.user))["cart"]
+        proposed = snapshot(db, lock_cart(db, actor.user))
+        cart = proposed["cart"]
         assert_version(cart, data.version)
-        require_allowed(cart, actor)
+        require_allowed(proposed, actor)
         if not cart["restaurant"]:
             raise Problem("EMPTY_CART", "Add a dish first.")
         if data.ceiling <= cart["total"] or data.ceiling > cart["constraints"].get(

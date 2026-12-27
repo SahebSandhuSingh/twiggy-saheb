@@ -486,6 +486,11 @@ export function Genie({ name, logo, initialQuery, profile, cart, refresh }: Prop
           acknowledge_budget: ack,
         }),
       });
+      if (response.status === 429) {
+        if (!launchThread) setDraft(message);
+        setError("Too many requests. Try again in 10 seconds.");
+        return;
+      }
       await readStream(response, (event, raw) => {
         const data = JSON.parse(raw);
         if (event === "working") setStatus(labels[data.name] ?? data.name);
@@ -842,6 +847,10 @@ export function Genie({ name, logo, initialQuery, profile, cart, refresh }: Prop
                   >
                     <X size={20} />
                   </button>
+                </div>
+                <div className="g-reports">
+                  <a href="/insights#audit">Security log</a>
+                  <a href="/insights">Evaluation results</a>
                 </div>
                 {!thread?.messages.length && (
                   <p>Menu searches and cart updates will appear here.</p>

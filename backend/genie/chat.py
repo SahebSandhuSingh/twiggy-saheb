@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import re
+from time import perf_counter
 
 from anyio import to_thread
 from fastapi import APIRouter, Request
@@ -11,9 +12,10 @@ from fastapi.responses import StreamingResponse
 from psycopg.types.json import Jsonb
 from pydantic import Field
 
+from .. import audit
 from ..checkout import approve_preview
 from ..db import pool
-from ..identity import actor_for
+from ..identity import actor_for, verify
 from ..models import Approval, Input, Problem
 from .client import Tools, connect, previews
 from .intent import constraints, interpret, restrict, uses_hinglish
@@ -52,6 +54,10 @@ def thread(request, turn=None):
         actor = actor_for(db, request)
         if actor.external:
             raise Problem("BROWSER_REQUIRED", "Sign in to use Genie.", 403)
+    if turn:
+        audit.enforce(actor, "genie")
+    with pool.connection() as db:
+        verify(db, actor)
         if turn:
             db.execute(
                 "INSERT INTO genie_threads(session_id) VALUES(%s) ON CONFLICT DO NOTHING",
@@ -105,11 +111,13 @@ async def respond(tools, actor, state, turn, intent):
     if intent.action == "yes":
         active = review or pending
         if not active or active["ref"] != turn.review_ref:
+            tools.guard = "MISSING_APPROVAL"
             return "There’s no matching approval. Would you like to review your cart?"
         if review:
             cart = review["cart"]
             stage = review["stage"]
             if stage == "approve" and cart["over_budget"] and not turn.acknowledge_budget:
+                tools.guard = "BUDGET_ACK_REQUIRED"
                 state.update(review=review, approval=sealed)
                 return f"That’s above your {money(cart['budget'])} budget. Please tick the budget box if you agree."
             token = previews.decrypt(sealed.encode()).decode()
@@ -148,6 +156,9 @@ async def respond(tools, actor, state, turn, intent):
             state.pop(key, None)
         return "Okay, I’ve left your cart and orders unchanged."
     hindi = uses_hinglish(turn.message)
+    if intent.action == "guard":
+        tools.guard = "INSTRUCTION_BLOCK"
+        return intent.question
     if intent.action in {"question", "clarify"}:
         if hindi and not intent.question:
             return "Kya khana pasand karenge, teekha, halka ya meetha?"
@@ -170,6 +181,8 @@ async def process(request, turn, actor, row, queue):
     trace = []
     answer = "I lost the connection. Please check your cart and order history before trying again."
     meta = {}
+    started = perf_counter()
+    action, outcome, code = "turn", "error", "INTERRUPTED"
     try:
         async with asyncio.timeout(35):
             emit("working", {"name": "understanding"})
@@ -178,6 +191,7 @@ async def process(request, turn, actor, row, queue):
                 request.app.state.model_path,
                 awaiting_exclusions=state.get("awaiting_exclusions", False),
             )
+            action = intent.action
             meta = {"model": intent.model, "tokens": intent.tokens}
             async with connect(
                 actor, getattr(request.app.state, "genie_transport", None)
@@ -195,11 +209,13 @@ async def process(request, turn, actor, row, queue):
                         state.pop("matches", None)
                         state.pop("personal", None)
                     answer = await respond(tools, actor, state, turn, intent)
+                    outcome, code = ("blocked", tools.guard) if tools.guard else ("ok", "OK")
                     # Reordering also reads the previous receipt. Show tracking only when
                     # the requested action is tracking or a confirmed order operation.
                     if tools.order and intent.action in {"track", "yes"}:
                         meta["order"] = tools.order
                 except Problem as exc:
+                    outcome, code = "blocked", exc.body["code"]
                     answer = str(exc)
                     state.pop("review", None)
                     state.pop("approval", None)
@@ -208,6 +224,7 @@ async def process(request, turn, actor, row, queue):
             if intent.action == "reset":
                 row["messages"] = []
     except Exception as exc:  # noqa: BLE001 - redact SDK errors and release the turn
+        outcome, code = "error", "INTERRUPTED"
         log.warning("Genie turn interrupted (%s)", type(exc).__name__)
         for field in ("review", "approval", "pending", "choices"):
             state.pop(field, None)
@@ -216,6 +233,7 @@ async def process(request, turn, actor, row, queue):
         dict(user=turn.message, answer=answer, trace=trace, **meta, id=row["revision"])
     ]
     await to_thread.run_sync(save, actor, row)
+    await to_thread.run_sync(audit.record, actor, "turn", action, outcome, code, started)
     for chunk in re.findall(r"(?:\S+\s*){1,3}", answer):
         emit("text", {"text": chunk})
         await asyncio.sleep(0.024)

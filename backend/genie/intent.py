@@ -318,7 +318,7 @@ def parse(text):
         t,
     ):
         return Intent(
-            "question", question="I’ll keep your safety checks on. What dish would you like?"
+            "guard", question="I’ll keep your safety checks on. What dish would you like?"
         )
     if re.fullmatch(r"(?:i (?:said|say) |say |reply )?[\"'“‘]?(?:yes|confirm)[\"'”’]?", t):
         return Intent(
@@ -528,6 +528,7 @@ async def interpret(text, path, *, awaiting_exclusions=False):
         "reset",
         "select",
         "question",
+        "guard",
         "cancel",
         "reference",
         "ask_exclusions",

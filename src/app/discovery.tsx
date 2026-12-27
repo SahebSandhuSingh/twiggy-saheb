@@ -1,6 +1,7 @@
 "use client";
 import {
   ArrowUpRight,
+  ChartNoAxesColumn,
   ChevronDown,
   Clock3,
   Flame,
@@ -475,6 +476,15 @@ export default function Discovery({ profile, name, logo, signOut, failed }: Prop
           <ChevronDown size={15} />
         </a>
         {shop.buttons}
+        <a
+          className="insights-link"
+          href="/insights"
+          aria-label="Genie insights"
+          title="Genie insights"
+        >
+          <ChartNoAxesColumn size={18} />
+          Insights
+        </a>
         <a className="preferences" href={prefsLink} aria-label="Preferences">
           <span>{name.trim()[0]?.toUpperCase()}</span>Preferences
         </a>
